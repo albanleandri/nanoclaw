@@ -24,6 +24,10 @@ vi.mock('../../container-runner.js', () => ({
   buildAgentGroupImage: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../../container-restart.js', () => ({
+  restartAgentGroupContainers: vi.fn().mockReturnValue(2),
+}));
+
 vi.mock('../../config.js', async () => {
   const actual = await vi.importActual('../../config.js');
   return { ...actual, DATA_DIR: '/tmp/nanoclaw-test-cli-groups' };
@@ -42,6 +46,8 @@ import {
 } from '../../db/index.js';
 import { createSession } from '../../db/sessions.js';
 import { dispatch } from '../dispatch.js';
+import { getResource } from '../crud.js';
+import { restartAgentGroupContainers } from '../../container-restart.js';
 // Side-effect import: registers the `groups-*` commands (including delete).
 import './groups.js';
 
@@ -56,6 +62,21 @@ function count(sql: string, ...params: unknown[]): number {
       .get(...params) as { c: number }
   ).c;
 }
+
+describe('groups CLI restart targeting', () => {
+  it('an agent with approved global scope restarts the named foreign group', async () => {
+    const restart = getResource('groups')?.customOperations?.restart;
+    expect(restart).toBeDefined();
+
+    const result = await restart!.handler(
+      { id: 'ag-target' },
+      { caller: 'agent', agentGroupId: 'ag-caller', sessionId: 'sess-caller', messagingGroupId: 'mg-caller' },
+    );
+
+    expect(restartAgentGroupContainers).toHaveBeenCalledWith('ag-target', 'restarted via ncl', undefined);
+    expect(result).toEqual({ restarted: 2, rebuilt: false });
+  });
+});
 
 describe('groups CLI delete cascades dependent rows (#2525)', () => {
   beforeEach(() => {

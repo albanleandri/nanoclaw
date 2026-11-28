@@ -82,8 +82,17 @@ describe('ClaudeProvider.maybeRotateContinuation', () => {
     expect(provider.maybeRotateContinuation('sess-old', CWD)).toContain('d');
   });
 
-  it('returns null for an unknown session id', () => {
+  it('starts fresh for an unknown session id whose transcript is gone', () => {
     const provider = new ClaudeProvider();
-    expect(provider.maybeRotateContinuation('does-not-exist', CWD)).toBeNull();
+    expect(provider.maybeRotateContinuation('does-not-exist', CWD)).toBe('transcript not found');
+  });
+
+  it('keeps resuming when the transcript lookup itself fails', () => {
+    const claudeDir = path.join(tmp, '.claude');
+    fs.mkdirSync(claudeDir, { recursive: true });
+    fs.writeFileSync(path.join(claudeDir, 'projects'), 'not a directory');
+
+    const provider = new ClaudeProvider();
+    expect(provider.maybeRotateContinuation('unknown-on-error', CWD)).toBeNull();
   });
 });

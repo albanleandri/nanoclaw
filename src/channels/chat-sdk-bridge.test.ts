@@ -54,6 +54,16 @@ describe('splitForLimit', () => {
     for (const c of chunks) expect(c.length).toBeLessThanOrEqual(30);
     expect(chunks.join('')).toBe(text);
   });
+
+  it('never hard-cuts through an emoji surrogate pair', () => {
+    const text = 'a' + '😀'.repeat(50);
+    const chunks = splitForLimit(text, 30);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(30);
+      expect(() => encodeURIComponent(chunk)).not.toThrow();
+    }
+    expect(chunks.join('')).toBe(text);
+  });
 });
 
 describe('createChatSdkBridge', () => {

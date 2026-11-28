@@ -22,7 +22,7 @@ describe('container/Dockerfile runtime baseline', () => {
   });
 
   it('pins and verifies Bun and pins the package managers', () => {
-    expect(dockerfile).toContain('ARG BUN_VERSION=1.4.4');
+    expect(dockerfile).toContain('ARG BUN_VERSION=1.4.5');
     expect(dockerfile).toContain('test "$(bun --version)" = "${BUN_VERSION}"');
     expect(dockerfile).toContain('ARG PNPM_VERSION=10.34.9');
     expect(dockerfile).toContain('ARG NPM_VERSION=11.21.2');

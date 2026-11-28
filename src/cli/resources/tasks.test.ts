@@ -145,6 +145,21 @@ describe('tasks CLI resource', () => {
     }
   });
 
+  it('bounds oversized recurrence expressions before they can exhaust host memory', async () => {
+    for (const recurrence of ['*,*,*,*,*,* 9 * * *', `0 9 * * ${'1,'.repeat(600)}2`]) {
+      const resp = await dispatch(
+        {
+          id: `oversized-${recurrence.length}`,
+          command: 'tasks-create',
+          args: { prompt: 'x', name: 'bounded', recurrence, script: 'echo {"wakeAgent": false}' },
+        },
+        agentCtx(),
+      );
+      expect(resp.ok).toBe(false);
+      if (!resp.ok) expect(resp.error.message).toMatch(/too many values|too long/i);
+    }
+  });
+
   it('exactly 4 fires/day passes; the override flag bypasses the limit', async () => {
     const four = await dispatch(
       { id: 'c4', command: 'tasks-create', args: { prompt: 'x', name: 'four', recurrence: '0 0,6,12,18 * * *' } },
