@@ -398,17 +398,24 @@ function claudeProjectsDir(): string {
  * mangled cwd; rather than reproduce that convention we scan project dirs for
  * `<sessionId>.jsonl` (session ids are UUIDs, so this is unambiguous).
  */
-function findTranscriptPath(sessionId: string): string | null {
+/** Transcript path, null when absent, or undefined when the lookup itself failed. */
+function findTranscriptPath(sessionId: string): string | null | undefined {
   const projects = claudeProjectsDir();
   let dirs: string[];
   try {
     dirs = fs.readdirSync(projects);
-  } catch {
-    return null;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined;
   }
   for (const dir of dirs) {
     const candidate = path.join(projects, dir, `${sessionId}.jsonl`);
-    if (fs.existsSync(candidate)) return candidate;
+    try {
+      fs.statSync(candidate);
+      return candidate;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return undefined;
+    }
   }
   return null;
 }
@@ -565,7 +572,11 @@ export class ClaudeProvider implements AgentProvider {
 
   maybeRotateContinuation(continuation: string): string | null {
     const transcriptPath = findTranscriptPath(continuation);
-    if (!transcriptPath) return null;
+    // A failed lookup proves nothing, so preserve the continuation. A missing
+    // transcript cannot be resumed and would otherwise consume the next user
+    // turn before the provider error clears it.
+    if (transcriptPath === undefined) return null;
+    if (transcriptPath === null) return 'transcript not found';
 
     let size: number;
     try {

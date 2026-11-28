@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeDb, createAgentGroup, createContainerConfig, initTestDb, runMigrations } from '../db/index.js';
 import type { AgentGroup } from '../types.js';
-import { composeGroupAgentsMd } from './codex-agents-md.js';
+import { CODEX_PROJECT_DOC_MAX_BYTES, composeGroupAgentsMd } from './codex-agents-md.js';
 
 const group: AgentGroup = {
   id: 'ag-codex-doc-test',
@@ -53,6 +53,7 @@ describe('composeGroupAgentsMd shared knowledge instructions', () => {
   });
 
   it('includes the provider-neutral shared knowledge contract for Codex agents', () => {
+    expect(CODEX_PROJECT_DOC_MAX_BYTES).toBe(64 * 1024);
     composeGroupAgentsMd(group, groupDir);
 
     const doc = fs.readFileSync(path.join(groupDir, 'AGENTS.md'), 'utf-8');

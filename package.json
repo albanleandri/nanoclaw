@@ -49,7 +49,7 @@
     "@onecli-sh/sdk": "2.2.1",
     "better-sqlite3": "11.10.0",
     "chat": "4.38.1",
-    "cron-parser": "5.10.0",
+    "cron-parser": "5.10.6",
     "grammy": "^1.46.0",
     "kleur": "^4.1.5"
   },

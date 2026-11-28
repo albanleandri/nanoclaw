@@ -157,6 +157,7 @@ describe('Codex app-server protocol', () => {
       );
       const config = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8');
       expect(config).toContain('sandbox_mode = "danger-full-access"');
+      expect(config).toContain('project_doc_max_bytes = 65536');
       expect(config).toContain('model = "gpt-test"');
       expect(config).toContain('[mcp_servers.tools-main]');
       expect(config).toContain('TOKEN = "a\\"b"');

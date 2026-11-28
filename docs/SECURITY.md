@@ -341,6 +341,11 @@ The container image pins Bun and global CLI versions in the Dockerfile. RTK
 uses architecture-specific release assets with repository-pinned SHA-256
 digests and an image-build version check.
 
+The host and runner both pin `cron-parser` 5.10.6, whose parser rejects
+oversized expressions before allocating unbounded work. The agent image pins
+Bun 1.4.5. Prompt framing also neutralizes structural delimiters in task,
+webhook, system-response, and attachment metadata before provider dispatch.
+
 The `runtime.shell` capability does not expand the container boundary: Claude,
 Codex, and OpenCode already have unrestricted native shell execution inside their
 container. It provides a common audited and bounded execution path. RTK

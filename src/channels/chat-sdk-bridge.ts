@@ -50,13 +50,16 @@ function buildQuestionActions(
   options: NormalizedOption[],
   multiple: boolean,
   selectedOverride?: ReadonlySet<string>,
+  explicitRows?: number[][],
 ): CardChild[] {
   if (!multiple) {
-    return [
-      Actions(
-        options.map((opt, idx) => Button({ id: `ncq:${questionId}:${idx}`, label: opt.label, value: String(idx) })),
-      ) as CardChild,
-    ];
+    const rows = explicitRows?.length ? explicitRows : [options.map((_, idx) => idx)];
+    return rows.map(
+      (row) =>
+        Actions(
+          row.map((idx) => Button({ id: `ncq:${questionId}:${idx}`, label: options[idx].label, value: String(idx) })),
+        ) as CardChild,
+    );
   }
 
   const selected = selectedOverride ?? multiSelectQuestionState.get(questionId) ?? new Set<string>();
@@ -75,6 +78,39 @@ function buildQuestionActions(
     ),
     Actions([Button({ id: `ncqm:${questionId}:done`, label: 'Submit', value: 'done' })]) as CardChild,
   ];
+}
+
+function questionRows(
+  options: NormalizedOption[],
+  rows: unknown,
+  layout: unknown,
+  multiple: boolean,
+): number[][] | undefined {
+  if (multiple) return options.map((_, idx) => [idx]);
+  if (Array.isArray(rows)) {
+    const normalized = rows
+      .filter(Array.isArray)
+      .map((row) => row.filter((idx): idx is number => Number.isInteger(idx) && idx >= 0 && idx < options.length));
+    if (normalized.length > 0 && normalized.every((row) => row.length > 0)) return normalized;
+  }
+  if (layout === 'vertical') return options.map((_, idx) => [idx]);
+  return undefined;
+}
+
+function buildChoicePromptActions(
+  callbackToken: string,
+  options: Array<NormalizedOption & { id: string }>,
+  rows: number[][],
+): CardChild[] {
+  return rows.map(
+    (row) =>
+      Actions(
+        row.map((idx) => {
+          const option = options[idx];
+          return Button({ id: `ncc:${callbackToken}:${option.id}`, label: option.label, value: option.id });
+        }),
+      ) as CardChild,
+  );
 }
 
 export function formatSelectedQuestionMarkdown(title: string, selectedLabel: string): string {
@@ -122,6 +158,8 @@ export type ReplyContextExtractor = (raw: Record<string, any>) => ReplyContext |
 export interface ChatSdkBridgeConfig {
   adapter: Adapter;
   concurrency?: ConcurrencyStrategy;
+  /** Chat SDK adapters render callback actions unless a channel explicitly opts out. */
+  supportsCallbackButtons?: boolean;
   /** Bot token for authenticating forwarded Gateway events (required for interaction handling). */
   botToken?: string;
   /** Platform-specific reply context extraction. */
@@ -195,11 +233,18 @@ export function splitForLimit(text: string, limit: number): string[] {
     if (cut <= 0) cut = remaining.lastIndexOf('\n', limit);
     if (cut <= 0) cut = remaining.lastIndexOf(' ', limit);
     if (cut <= 0) cut = limit;
+    // A lone UTF-16 surrogate cannot be encoded by channel clients. Back off
+    // when a hard cut would split an emoji or another supplementary code point.
+    if (cut > 1 && isHighSurrogate(remaining.charCodeAt(cut - 1))) cut--;
     chunks.push(remaining.slice(0, cut).trimEnd());
     remaining = remaining.slice(cut).trimStart();
   }
   if (remaining.length > 0) chunks.push(remaining);
   return chunks;
+}
+
+function isHighSurrogate(codeUnit: number): boolean {
+  return codeUnit >= 0xd800 && codeUnit <= 0xdbff;
 }
 
 /** Rebuild a validated part from its allowed fields only. */
@@ -329,6 +374,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
   const bridge: ChannelAdapter = {
     name: adapter.name,
     channelType: adapter.name,
+    supportsCallbackButtons: config.supportsCallbackButtons ?? true,
     supportsThreads: config.supportsThreads,
 
     async setup(hostConfig: ChannelSetup) {
@@ -399,8 +445,19 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
         await setupConfig.onInbound(channelId, thread.id, await messageToInbound(message, false, true));
       });
 
-      // Handle button clicks (ask_user_question)
+      // Handle button clicks (ask_user_question + durable choice prompts).
       chat.onAction(async (event) => {
+        if (event.actionId.startsWith('ncc:')) {
+          const [, callbackToken, opaqueOptionId] = event.actionId.split(':');
+          if (!callbackToken || !opaqueOptionId) return;
+          const platformId = adapter.channelIdFromThreadId(event.threadId);
+          setupConfig.onAction(`ncc:${callbackToken}`, opaqueOptionId, event.user?.userId || '', {
+            platformId,
+            threadId: config.supportsThreads ? event.threadId : null,
+            messageId: event.messageId,
+          });
+          return;
+        }
         if (!event.actionId.startsWith('ncq:') && !event.actionId.startsWith('ncqm:')) return;
         const parts = event.actionId.split(':');
         if (parts.length < 3) return;
@@ -431,7 +488,11 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
             }
             multiSelectQuestionState.delete(questionId);
             multiSelectQuestionPrompts.delete(questionId);
-            setupConfig.onAction(questionId, selectedOption, userId);
+            setupConfig.onAction(questionId, selectedOption, userId, {
+              platformId: adapter.channelIdFromThreadId(event.threadId),
+              threadId: config.supportsThreads ? event.threadId : null,
+              messageId: event.messageId,
+            });
             return;
           }
 
@@ -474,7 +535,11 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
           log.warn('Failed to update card after action', { err });
         }
 
-        setupConfig.onAction(questionId, selectedOption, userId);
+        setupConfig.onAction(questionId, selectedOption, userId, {
+          platformId: adapter.channelIdFromThreadId(event.threadId),
+          threadId: config.supportsThreads ? event.threadId : null,
+          messageId: event.messageId,
+        });
       });
 
       await chat.initialize();
@@ -592,12 +657,37 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
             // long values (e.g. ISO datetimes, URLs) push the JSON payload
             // well past that. The onAction handlers resolve the index back
             // to the real value via getAskQuestionRender(questionId).
-            ...buildQuestionActions(questionId, options, multiple),
+            ...buildQuestionActions(
+              questionId,
+              options,
+              multiple,
+              undefined,
+              questionRows(options, content.rows, content.layout, multiple),
+            ),
           ],
         });
         const result = await adapter.postMessage(tid, {
           card,
           fallbackText: `${title}\n\n${question}\nOptions: ${options.map((o) => o.label).join(', ')}`,
+        });
+        return result?.id;
+      }
+
+      // Durable choice prompt — values stay in the central DB. Telegram sees
+      // only a short callback token plus an opaque option id.
+      if (content.type === 'choice_prompt' && content.callbackToken && Array.isArray(content.options)) {
+        const callbackToken = content.callbackToken as string;
+        const title = content.title as string;
+        const question = content.question as string;
+        const options = content.options as Array<NormalizedOption & { id: string }>;
+        const rows = questionRows(options, content.rows, content.layout, false) ?? [options.map((_, idx) => idx)];
+        const card = Card({
+          title,
+          children: [CardText(question) as CardChild, ...buildChoicePromptActions(callbackToken, options, rows)],
+        });
+        const result = await adapter.postMessage(tid, {
+          card,
+          fallbackText: `${title}\n\n${question}\nOptions: ${options.map((option) => option.label).join(', ')}`,
         });
         return result?.id;
       }

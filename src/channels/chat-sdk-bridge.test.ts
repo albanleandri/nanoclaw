@@ -54,6 +54,16 @@ describe('splitForLimit', () => {
     for (const c of chunks) expect(c.length).toBeLessThanOrEqual(30);
     expect(chunks.join('')).toBe(text);
   });
+
+  it('never hard-cuts through an emoji surrogate pair', () => {
+    const text = 'a' + '😀'.repeat(50);
+    const chunks = splitForLimit(text, 30);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(30);
+      expect(() => encodeURIComponent(chunk)).not.toThrow();
+    }
+    expect(chunks.join('')).toBe(text);
+  });
 });
 
 describe('createChatSdkBridge', () => {
@@ -164,6 +174,86 @@ describe('createChatSdkBridge.deliver — ask_question multi-select', () => {
     expect(formatSelectedQuestionMarkdown('Screen Market', 'Japan, Europe')).toBe(
       'Screen Market\n\nSelected: Japan, Europe',
     );
+  });
+});
+
+describe('createChatSdkBridge.deliver — choice layouts', () => {
+  it('renders vertical flat options as one Telegram action row each', async () => {
+    const { calls, postMessage } = makePostCapture();
+    const bridge = createChatSdkBridge({ adapter: stubAdapter({ postMessage }), supportsThreads: false });
+    await bridge.deliver('telegram:42', null, {
+      kind: 'chat-sdk',
+      content: {
+        type: 'ask_question',
+        questionId: 'q-layout',
+        title: 'Linux Quiz',
+        question: 'Pick one',
+        layout: 'vertical',
+        options: [
+          'A — Search recursively and print every matching path in the filesystem',
+          'B — Summarize disk usage before sorting the largest entries',
+          'C — List directory entries with their human-readable file sizes',
+        ],
+      },
+    });
+    const card = (calls[0].message as { card: { children: Array<{ type: string; children?: unknown[] }> } }).card;
+    expect(card.children.filter((child) => child.type === 'actions').map((row) => row.children?.length)).toEqual([
+      1, 1, 1,
+    ]);
+  });
+
+  it('keeps existing flat ask_user_question callers on one row', async () => {
+    const { calls, postMessage } = makePostCapture();
+    const bridge = createChatSdkBridge({ adapter: stubAdapter({ postMessage }), supportsThreads: false });
+    await bridge.deliver('telegram:42', null, {
+      kind: 'chat-sdk',
+      content: {
+        type: 'ask_question',
+        questionId: 'q-flat',
+        title: 'Confirm',
+        question: 'Continue?',
+        options: ['Yes', 'No'],
+      },
+    });
+
+    const card = (calls[0].message as { card: { children: Array<{ type: string; children?: unknown[] }> } }).card;
+    const rows = card.children.filter((child) => child.type === 'actions');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].children).toHaveLength(2);
+  });
+
+  it('renders durable prompts with opaque callback data and explicit rows', async () => {
+    const { calls, postMessage } = makePostCapture();
+    const bridge = createChatSdkBridge({ adapter: stubAdapter({ postMessage }), supportsThreads: false });
+    await bridge.deliver('telegram:42', null, {
+      kind: 'chat-sdk',
+      content: {
+        type: 'choice_prompt',
+        callbackToken: 'AbCdEfGhIjKl',
+        title: 'Linux Quiz',
+        question: 'Pick one',
+        options: [
+          { id: 'optid001', label: 'A', selectedLabel: 'A', value: 'a very long private value' },
+          { id: 'optid002', label: 'B', selectedLabel: 'B', value: 'another long private value' },
+        ],
+        rows: [[0], [1]],
+      },
+    });
+    const card = (
+      calls[0].message as {
+        card: { children: Array<{ type: string; children?: Array<{ id: string; value: string }> }> };
+      }
+    ).card;
+    const buttons = card.children.filter((child) => child.type === 'actions').flatMap((row) => row.children ?? []);
+    expect(buttons).toEqual([
+      expect.objectContaining({ id: 'ncc:AbCdEfGhIjKl:optid001', value: 'optid001' }),
+      expect.objectContaining({ id: 'ncc:AbCdEfGhIjKl:optid002', value: 'optid002' }),
+    ]);
+    for (const button of buttons) {
+      const telegramPayload = `chat:${JSON.stringify({ a: button.id, v: button.value })}`;
+      expect(Buffer.byteLength(telegramPayload, 'utf8')).toBeLessThanOrEqual(64);
+    }
+    expect(JSON.stringify(buttons)).not.toContain('private value');
   });
 });
 

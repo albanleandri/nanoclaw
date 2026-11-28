@@ -292,6 +292,9 @@ JSON-RPC helpers (`spawnCodexAppServer`, `initializeCodexAppServer`, `startOrRes
 - A static pointer to the neutral `memory/` convention. Private memory bodies
   are supplied only by the runner when a new Codex thread is started; resume
   requests do not duplicate them.
+- Generated `AGENTS.md` content and Codex's `project_doc_max_bytes` setting use
+  the same 64 KiB cap, so the host composer can retain useful instructions
+  without producing content the runtime will silently ignore.
 
 ### Neutral memory core
 
@@ -496,7 +499,10 @@ The agent-runner transforms messages_in rows into a prompt string. The provider 
   `timestamp` as the legacy-row fallback). `current_time` is captured when the
   runner formats the prompt, so delayed runs and relative instructions such as
   “today” have an execution-time anchor. Both values use the effective session
-  timezone. Claude's compaction hook preserves both attributes.
+  timezone. Claude's compaction hook preserves both attributes. Task
+  instructions neutralize literal `<` characters, and embedded script-output
+  JSON escapes them as `\u003c`, so message content cannot close or inject the
+  formatter's structural tags.
 
 - **`webhook`** — webhook payload:
 
@@ -515,6 +521,9 @@ The agent-runner transforms messages_in rows into a prompt string. The provider 
   Status: success
   Result: {"agent_group_id": "ag-456"}
   ```
+
+Webhook and system-response JSON use the same `<` escaping. Attachment type
+labels are XML-escaped before they are placed in prompt markup.
 
 **Batch formatting:** Multiple pending messages are combined into one prompt:
 
@@ -840,6 +849,12 @@ runner passes the value as `QueryInput.continuation`.
 Claude interprets it as an SDK session ID, Codex as an app-server thread ID,
 and the generic protocol loop uses its own bounded transcript state. The
 central `sessions` table does not store provider continuation IDs.
+
+Before Claude resumes, the runner verifies that its transcript still exists.
+A genuinely missing transcript clears the stale continuation and starts a new
+session before consuming the pending message. A lookup or filesystem error is
+not treated as proof of absence, so transient failures retain the continuation
+for a later retry.
 
 ### Container Startup
 

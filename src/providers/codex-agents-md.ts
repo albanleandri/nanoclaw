@@ -25,8 +25,8 @@ import { collectInstructionSections, type InstructionSection } from '../instruct
 import { log } from '../log.js';
 import type { AgentGroup } from '../types.js';
 
-export const CODEX_PROJECT_DOC_MAX_BYTES = 32 * 1024;
-export const CODEX_PROJECT_DOC_WARN_BYTES = 28 * 1024;
+export const CODEX_PROJECT_DOC_MAX_BYTES = 64 * 1024;
+export const CODEX_PROJECT_DOC_WARN_BYTES = 56 * 1024;
 
 const HEADER = '<!-- Composed at spawn. Do not edit. Edit memory/system/definition.md for memory behavior. -->';
 const MCP_TOOLS_CONTAINER_PREFIX = '/app/src/mcp-tools/';
