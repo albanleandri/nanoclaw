@@ -126,6 +126,38 @@ describe('interactive MCP tools', () => {
     expect(getUndeliveredMessages()).toHaveLength(0);
   });
 
+  it.each([
+    ['an unknown layout', { title: 'Quiz', question: 'Pick', options: ['A'], layout: 'diagonal' }, 'layout must be'],
+    ['no choices', { title: 'Quiz', question: 'Pick' }, 'options or rows are required'],
+    [
+      'nine buttons in one explicit row',
+      { title: 'Quiz', question: 'Pick', rows: [Array.from({ length: 9 }, (_, i) => `Option ${i}`)] },
+      '8 buttons per row',
+    ],
+    [
+      'an overlong label',
+      { title: 'Quiz', question: 'Pick', options: [{ label: 'x'.repeat(101), value: 'x' }] },
+      'option labels must be',
+    ],
+    ['a sub-minute expiry', { title: 'Quiz', question: 'Pick', options: ['A'], expires_in: 59 }, 'expires_in'],
+  ])('send_choice_prompt rejects %s before enqueueing', async (_, args, reason) => {
+    setCurrentInReplyTo('inbound-invalid-choice');
+    const result = await sendChoicePrompt.handler(args);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(reason);
+    expect(getUndeliveredMessages()).toHaveLength(0);
+  });
+
+  it('ask_user_question rejects a missing title before opening a blocking question', async () => {
+    setCurrentInReplyTo('inbound-invalid-question');
+    const result = await askUserQuestion.handler({ title: '', question: 'Pick', options: ['A'] });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('title and question are required');
+    expect(getUndeliveredMessages()).toHaveLength(0);
+  });
+
   it('send_card accepts validated fields, tables, charts and dividers', async () => {
     const children = [
       { type: 'Fields', children: [{ type: 'Field', props: { label: 'p50', value: '42 ms' } }] },

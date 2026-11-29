@@ -66,4 +66,42 @@ describe('channel delivery bridge', () => {
       files: undefined,
     });
   });
+
+  it('ignores malformed fallback options but keeps valid string and object labels', async () => {
+    const deliver = vi.fn().mockResolvedValue('platform-id');
+    const bridge = createChannelDeliveryBridge(() => ({ deliver, supportsCallbackButtons: false }));
+
+    await bridge.deliver(
+      'cli',
+      'local',
+      null,
+      'chat-sdk',
+      JSON.stringify({
+        type: 'choice_prompt',
+        title: 'Quiz',
+        question: 'Pick',
+        options: [null, 42, {}, 'A', { label: 'B' }],
+      }),
+    );
+
+    expect(deliver).toHaveBeenCalledWith('local', null, {
+      kind: 'chat',
+      content: { text: expect.stringMatching(/1\. A[\s\S]*2\. B/) },
+      files: undefined,
+    });
+  });
+
+  it('preserves a choice payload when no usable fallback labels remain', async () => {
+    const deliver = vi.fn().mockResolvedValue('platform-id');
+    const bridge = createChannelDeliveryBridge(() => ({ deliver, supportsCallbackButtons: false }));
+    const content = { type: 'choice_prompt', title: 'Quiz', question: 'Pick', options: [null, {}] };
+
+    await bridge.deliver('cli', 'local', null, 'chat-sdk', JSON.stringify(content));
+
+    expect(deliver).toHaveBeenCalledWith('local', null, {
+      kind: 'chat-sdk',
+      content,
+      files: undefined,
+    });
+  });
 });

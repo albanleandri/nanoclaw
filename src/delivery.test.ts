@@ -164,6 +164,53 @@ function chatSession(agentGroupId: string, messagingGroupId: string, threadId: s
   return session;
 }
 
+function validChoicePrompt(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    type: 'choice_prompt',
+    callbackToken: 'OpaqueToken12',
+    interactionId: 'linux-1',
+    expiresIn: 604800,
+    metadata: { subject: 'linux' },
+    title: 'Linux Quiz',
+    question: 'Pick one',
+    options: [{ id: 'option01', label: 'A', selectedLabel: 'A', value: 'answer_a' }],
+    rows: [[0]],
+    layout: 'auto',
+    ...overrides,
+  };
+}
+
+function choiceOutbound(id: string, content: Record<string, unknown>, inReplyTo: string | null = 'in-quiz') {
+  return {
+    id,
+    timestamp: now(),
+    kind: 'chat-sdk',
+    platform_id: 'telegram:123',
+    channel_type: 'telegram',
+    thread_id: null,
+    in_reply_to: inReplyTo,
+    content: JSON.stringify(content),
+  };
+}
+
+function seedChoiceDelivery() {
+  seedAgentAndChannel();
+  getDb()
+    .prepare("INSERT INTO users (id, kind, display_name, created_at) VALUES ('telegram:7', 'telegram', NULL, ?)")
+    .run(now());
+  const session = chatSession('ag-1', 'mg-1', 'ignored');
+  writeSessionMessage('ag-1', session.id, {
+    id: 'in-quiz',
+    kind: 'chat-sdk',
+    timestamp: now(),
+    platformId: 'telegram:123',
+    channelType: 'telegram',
+    threadId: null,
+    content: JSON.stringify({ text: 'quiz me', author: { userId: '7', fullName: 'Learner' } }),
+  });
+  return { session, inDb: openInboundDb('ag-1', session.id) };
+}
+
 beforeEach(() => {
   if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
   fs.mkdirSync(TEST_DIR, { recursive: true });
@@ -182,48 +229,10 @@ afterEach(() => {
 });
 
 it('persists a durable choice before delivery and binds it to the originating Telegram user', async () => {
-  seedAgentAndChannel();
-  getDb()
-    .prepare("INSERT INTO users (id, kind, display_name, created_at) VALUES ('telegram:7', 'telegram', NULL, ?)")
-    .run(now());
-  const session = chatSession('ag-1', 'mg-1', 'ignored');
-  writeSessionMessage('ag-1', session.id, {
-    id: 'in-quiz',
-    kind: 'chat-sdk',
-    timestamp: now(),
-    platformId: 'telegram:123',
-    channelType: 'telegram',
-    threadId: null,
-    content: JSON.stringify({ text: 'quiz me', author: { userId: '7', fullName: 'Learner' } }),
-  });
+  const { session, inDb } = seedChoiceDelivery();
   const deliver = vi.fn().mockResolvedValue('telegram:123:99');
   setDeliveryAdapter({ deliver });
-  const inDb = openInboundDb('ag-1', session.id);
-  await deliverMessage(
-    {
-      id: 'out-choice',
-      timestamp: now(),
-      kind: 'chat-sdk',
-      platform_id: 'telegram:123',
-      channel_type: 'telegram',
-      thread_id: null,
-      in_reply_to: 'in-quiz',
-      content: JSON.stringify({
-        type: 'choice_prompt',
-        callbackToken: 'OpaqueToken12',
-        interactionId: 'linux-1',
-        expiresIn: 604800,
-        metadata: { subject: 'linux' },
-        title: 'Linux Quiz',
-        question: 'Pick one',
-        options: [{ id: 'option01', label: 'A', selectedLabel: 'A', value: 'answer_a' }],
-        rows: [[0]],
-        layout: 'auto',
-      }),
-    },
-    session,
-    inDb,
-  );
+  await deliverMessage(choiceOutbound('out-choice', validChoicePrompt()), session, inDb);
   inDb.close();
 
   expect(deliver).toHaveBeenCalledTimes(1);
@@ -236,6 +245,124 @@ it('persists a durable choice before delivery and binds it to the originating Te
     platform_id: 'telegram:123',
     platform_message_id: 'telegram:123:99',
     status: 'pending',
+  });
+});
+
+describe('choice prompt delivery validation', () => {
+  it.each([
+    ['required fields', { callbackToken: 'short' }, 'invalid required fields'],
+    ['options', { options: [{ id: 'bad', label: 'A', selectedLabel: 'A', value: 'answer_a' }] }, 'invalid options'],
+    [
+      'duplicate option ids',
+      {
+        options: [
+          { id: 'same01', label: 'A', selectedLabel: 'A', value: 'answer_a' },
+          { id: 'same01', label: 'B', selectedLabel: 'B', value: 'answer_b' },
+        ],
+      },
+      'repeats an opaque option id',
+    ],
+    ['expiry', { expiresIn: 59 }, 'invalid expiry'],
+    ['metadata', { metadata: [] }, 'invalid metadata'],
+  ])('rejects invalid %s before delivery', async (_, overrides, expected) => {
+    const { session, inDb } = seedChoiceDelivery();
+    const deliver = vi.fn().mockResolvedValue('telegram:123:99');
+    setDeliveryAdapter({ deliver });
+
+    try {
+      await expect(
+        deliverMessage(choiceOutbound('out-invalid', validChoicePrompt(overrides)), session, inDb),
+      ).rejects.toThrow(expected);
+      expect(deliver).not.toHaveBeenCalled();
+      expect(getChoiceInteraction('OpaqueToken12')).toBeUndefined();
+    } finally {
+      inDb.close();
+    }
+  });
+
+  it('rejects a prompt that is not correlated with a human response', async () => {
+    const { session, inDb } = seedChoiceDelivery();
+    const deliver = vi.fn().mockResolvedValue('telegram:123:99');
+    setDeliveryAdapter({ deliver });
+
+    try {
+      await expect(
+        deliverMessage(choiceOutbound('out-unbound', validChoicePrompt(), null), session, inDb),
+      ).rejects.toThrow('not correlated with a human response');
+      expect(deliver).not.toHaveBeenCalled();
+    } finally {
+      inDb.close();
+    }
+  });
+
+  it('rejects callback-token reuse by a different outbound message', async () => {
+    const { session, inDb } = seedChoiceDelivery();
+    const deliver = vi.fn().mockResolvedValue('telegram:123:99');
+    setDeliveryAdapter({ deliver });
+
+    try {
+      await deliverMessage(choiceOutbound('out-first', validChoicePrompt()), session, inDb);
+      await expect(deliverMessage(choiceOutbound('out-collision', validChoicePrompt()), session, inDb)).rejects.toThrow(
+        'callback token collision',
+      );
+      expect(deliver).toHaveBeenCalledTimes(1);
+    } finally {
+      inDb.close();
+    }
+  });
+
+  it('binds follow-up prompts to the original user through durable choice responses', async () => {
+    const { session, inDb } = seedChoiceDelivery();
+    const deliver = vi.fn().mockResolvedValue('telegram:123:99');
+    setDeliveryAdapter({ deliver });
+
+    await deliverMessage(choiceOutbound('out-first', validChoicePrompt()), session, inDb);
+    inDb.close();
+    writeSessionMessage('ag-1', session.id, {
+      id: 'choice-response-OpaqueToken12',
+      kind: 'chat',
+      timestamp: now(),
+      platformId: 'telegram:123',
+      channelType: 'telegram',
+      threadId: null,
+      content: JSON.stringify({ type: 'choice_response', interaction_id: 'linux-1' }),
+    });
+    writeSessionMessage('ag-1', session.id, {
+      id: 'response-public-id',
+      kind: 'chat',
+      timestamp: now(),
+      platformId: 'telegram:123',
+      channelType: 'telegram',
+      threadId: null,
+      content: JSON.stringify({ type: 'choice_response', interaction_id: 'linux-1' }),
+    });
+
+    const followUpDb = openInboundDb('ag-1', session.id);
+    try {
+      await deliverMessage(
+        choiceOutbound(
+          'out-token-follow-up',
+          validChoicePrompt({ callbackToken: 'SecondToken12', interactionId: 'linux-2' }),
+          'choice-response-OpaqueToken12',
+        ),
+        session,
+        followUpDb,
+      );
+      await deliverMessage(
+        choiceOutbound(
+          'out-public-follow-up',
+          validChoicePrompt({ callbackToken: 'ThirdToken123', interactionId: 'linux-3' }),
+          'response-public-id',
+        ),
+        session,
+        followUpDb,
+      );
+    } finally {
+      followUpDb.close();
+    }
+
+    expect(getChoiceInteraction('SecondToken12')?.user_id).toBe('telegram:7');
+    expect(getChoiceInteraction('ThirdToken123')?.user_id).toBe('telegram:7');
   });
 });
 

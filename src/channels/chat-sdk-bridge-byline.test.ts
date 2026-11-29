@@ -85,6 +85,52 @@ afterEach(() => {
 });
 
 describe('chat-sdk-bridge approval-card byline', () => {
+  it('routes durable opaque choice actions with their platform binding', async () => {
+    const adapter = makeAdapter([]);
+    const onAction = vi.fn();
+    const bridge = createChatSdkBridge({ adapter, supportsThreads: true });
+    await bridge.setup({
+      onInbound: async () => {},
+      onInboundEvent: async () => {},
+      onMetadata: () => {},
+      onAction,
+    } as ChannelSetup);
+
+    const chat = captured.chat as Chat;
+    await chat.processAction(
+      {
+        actionId: 'ncc:OpaqueToken12:option01',
+        adapter,
+        messageId: 'msg-choice',
+        raw: {},
+        threadId: 'T-choice',
+        user: { userId: 'U-choice' } as never,
+        value: 'option01',
+      },
+      undefined,
+    );
+
+    expect(onAction).toHaveBeenCalledWith('ncc:OpaqueToken12', 'option01', 'U-choice', {
+      platformId: 'stub:T-choice',
+      threadId: 'T-choice',
+      messageId: 'msg-choice',
+    });
+
+    await chat.processAction(
+      {
+        actionId: 'ncc:missing-option',
+        adapter,
+        messageId: 'msg-forged',
+        raw: {},
+        threadId: 'T-choice',
+        user: { userId: 'U-choice' } as never,
+      },
+      undefined,
+    );
+    expect(onAction).toHaveBeenCalledTimes(1);
+    await bridge.teardown();
+  });
+
   it('appends the acting user to the edited card markdown', async () => {
     const { edits, actions } = await fireAction({ userId: 'U1', userName: 'gavriel', fullName: 'Gavriel C' });
 

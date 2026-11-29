@@ -132,6 +132,18 @@ describe('durable choice callback routing', () => {
     expect(mocks.wake).toHaveBeenCalledWith(expect.objectContaining({ id: 'sess-1', agent_group_id: 'ag-1' }));
   });
 
+  it('still enqueues and wakes when editing the original prompt fails', async () => {
+    mocks.deliver.mockRejectedValueOnce(new Error('edit unavailable'));
+
+    expect(await dispatch()).toBe(true);
+    expect(mocks.deliver).toHaveBeenCalledTimes(1);
+    expect(mocks.wake).toHaveBeenCalledTimes(1);
+    expect(getChoiceInteraction('opaque-token')).toMatchObject({
+      status: 'answered',
+      event_enqueued_at: expect.any(String),
+    });
+  });
+
   it('survives a host database close and reopen before the answer', async () => {
     closeDb();
     const reopened = initDb(path.join(mocks.dataDir, 'v2.db'));

@@ -12,9 +12,10 @@
  */
 // Set just under the measured values so this acts as a ratchet against
 // regression rather than an aspirational target. Raise them when coverage
-// genuinely improves. 2026-10-06: functions raised 83 -> 86 (measured
-// 87.3%, lines 85.7%, after the self-mod/jobs/agents MCP tool tests).
-const FLOORS = { functions: 86, lines: 85 };
+// genuinely improves. 2026-11-29: functions raised 86 -> 88 and lines
+// 85 -> 87 after the session-wide adversarial audit measured 89.01% and
+// 87.66%, respectively.
+const FLOORS = { functions: 88, lines: 87 };
 const LCOV_PATH = new URL('../coverage/lcov.info', import.meta.url);
 
 const report = await Bun.file(LCOV_PATH)

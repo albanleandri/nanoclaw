@@ -5,6 +5,7 @@ import {
   claimChoiceInteraction,
   createChoiceInteraction,
   getChoiceInteraction,
+  getChoiceInteractionByPublicId,
   listUnenqueuedChoiceAnswers,
   markChoiceEventEnqueued,
 } from './choice-interactions.js';
@@ -72,6 +73,19 @@ function claim(overrides: Partial<Parameters<typeof claimChoiceInteraction>[0]> 
 }
 
 describe('durable choice interactions', () => {
+  it('looks up the newest interaction by its public session-scoped id', () => {
+    create();
+    expect(getChoiceInteractionByPublicId('ag-1', 'sess-1', 'linux-1')).toMatchObject({
+      callback_token: 'opaque-token',
+      interaction_id: 'linux-1',
+    });
+    expect(getChoiceInteractionByPublicId('ag-1', 'sess-1', 'missing')).toBeUndefined();
+  });
+
+  it('rejects an unknown callback token without touching state', () => {
+    expect(claim({ callbackToken: 'unknown-token' })).toEqual({ outcome: 'invalid', reason: 'unknown-token' });
+  });
+
   it('atomically accepts one answer and retains the private value server-side', () => {
     create();
     const result = claim();
@@ -93,8 +107,10 @@ describe('durable choice interactions', () => {
   });
 
   it.each([
+    ['wrong channel', { channelType: 'discord' }, 'channel-mismatch'],
     ['cross-user', { userId: 'telegram:8' }, 'user-mismatch'],
     ['cross-chat', { platformId: 'telegram:999' }, 'chat-mismatch'],
+    ['cross-thread', { threadId: 'telegram:42:thread' }, 'thread-mismatch'],
     ['forged option', { optionId: 'forged' }, 'unknown-option'],
     ['wrong message', { platformMessageId: 'telegram:42:100' }, 'message-mismatch'],
   ])('rejects %s without changing state', (_, overrides, reason) => {
@@ -113,6 +129,14 @@ describe('durable choice interactions', () => {
       answered_option_id: null,
     });
     expect(listUnenqueuedChoiceAnswers()).toHaveLength(0);
+  });
+
+  it('returns the durable expired state without trying to claim it again', () => {
+    create();
+    getDb()
+      .prepare("UPDATE choice_interactions SET status = 'expired', resolved_at = ? WHERE callback_token = ?")
+      .run('2026-11-29T09:59:00.000Z', 'opaque-token');
+    expect(claim()).toMatchObject({ outcome: 'expired', interaction: { status: 'expired' } });
   });
 
   it('enforces a unique outbound row so delivery retries are idempotent', () => {

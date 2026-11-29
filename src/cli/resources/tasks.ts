@@ -542,6 +542,9 @@ function runTaskCommand(args: Record<string, unknown>, ctx: CallerContext) {
       const row = selectTask(db, id);
       if (!row) return undefined;
       const seriesKey = row.series_id ?? row.row_id;
+      // An earlier occurrence's id resolves to that row alone, and its payload
+      // is compacted once the series re-arms. Copy the current series payload.
+      const current = selectTask(db, seriesKey) ?? row;
       const rowId = makeTaskId(`${seriesKey}-run`);
       // recurrence=NULL is load-bearing: a run-now row must not be re-armed by
       // handleRecurrence into a phantom series.
@@ -550,7 +553,7 @@ function runTaskCommand(args: Record<string, unknown>, ctx: CallerContext) {
         seriesId: seriesKey,
         processAfter: new Date().toISOString(),
         recurrence: null,
-        content: row.content,
+        content: current.content,
       });
       return { series_id: seriesKey, row_id: rowId, status: 'pending' };
     });

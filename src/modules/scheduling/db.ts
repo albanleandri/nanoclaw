@@ -30,15 +30,17 @@ export function insertTaskRow(
     content: string;
     status?: 'pending' | 'paused';
   },
-): void {
+): number {
+  const seq = nextEvenSeq(db);
   db.prepare(
     `INSERT INTO messages_in (id, seq, timestamp, status, tries, process_after, recurrence, kind, platform_id, channel_type, thread_id, content, series_id)
      VALUES (@id, @seq, datetime('now'), @status, 0, @processAfter, @recurrence, 'task', NULL, NULL, NULL, @content, @seriesId)`,
   ).run({
     status: 'pending',
     ...row,
-    seq: nextEvenSeq(db),
+    seq,
   });
+  return seq;
 }
 
 /**
@@ -239,8 +241,8 @@ export function insertRecurrence(
   newId: string,
   nextRun: string | null,
   status: 'pending' | 'paused' = 'pending',
-): void {
-  insertTaskRow(db, {
+): number {
+  return insertTaskRow(db, {
     id: newId,
     seriesId: msg.series_id,
     processAfter: nextRun,
@@ -252,4 +254,41 @@ export function insertRecurrence(
 
 export function clearRecurrence(db: Database.Database, messageId: string): void {
   db.prepare('UPDATE messages_in SET recurrence = NULL WHERE id = ?').run(messageId);
+}
+
+/** Content left on an occurrence once a later occurrence of its series exists. */
+export const SUPERSEDED_TASK_CONTENT = '{"superseded":true}';
+
+/**
+ * Drop payload copies from finished occurrences older than `beforeSeq` while
+ * retaining their rows, statuses, and timestamps for run history and failure
+ * streaks. Cancelled and live rows are deliberately left intact.
+ */
+export function compactSupersededOccurrences(db: Database.Database, seriesId: string, beforeSeq: number): number {
+  return db
+    .prepare(
+      `UPDATE messages_in SET content = ?
+        WHERE series_id = ? AND kind = 'task' AND status IN ('completed', 'failed')
+          AND recurrence IS NULL AND seq < ? AND content != ?`,
+    )
+    .run(SUPERSEDED_TASK_CONTENT, seriesId, beforeSeq, SUPERSEDED_TASK_CONTENT).changes;
+}
+
+/**
+ * Atomically arm the next occurrence, retire the old recurrence pointer, and
+ * compact older payload copies. The payload is never dropped unless the next
+ * occurrence was inserted successfully.
+ */
+export function rearmRecurrence(
+  db: Database.Database,
+  msg: RecurringMessage,
+  newId: string,
+  nextRun: string | null,
+  status: 'pending' | 'paused' = 'pending',
+): void {
+  db.transaction(() => {
+    const nextSeq = insertRecurrence(db, msg, newId, nextRun, status);
+    clearRecurrence(db, msg.id);
+    compactSupersededOccurrences(db, msg.series_id, nextSeq);
+  })();
 }

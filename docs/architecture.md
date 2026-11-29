@@ -77,6 +77,11 @@ receiver. Loopback is not treated as an authentication boundary: every request
 must present the adapter's configured bot token in the gateway header, compared
 in constant time, and the receiver is closed with the bridge.
 
+The Chat SDK logger remains text-silent. Its structured queue signals are
+filtered to warn only when an inbound message expires or a dequeue skips older
+messages; those warnings retain only thread/message identifiers and the skip
+count.
+
 ## Identity, routing, and isolation
 
 An `agent_group` is a durable agent identity and workspace. A

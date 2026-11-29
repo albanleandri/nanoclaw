@@ -20,6 +20,8 @@ import {
   deleteTask,
   updateTask,
   getCompletedRecurring,
+  rearmRecurrence,
+  SUPERSEDED_TASK_CONTENT,
   trailingFailedRuns,
   type RecurringMessage,
 } from './db.js';
@@ -266,6 +268,133 @@ describe('insertRecurrence', () => {
       series_id: string;
     };
     expect(row.series_id).toBe('task-orig');
+    db.close();
+  });
+});
+
+describe('rearmRecurrence payload compaction', () => {
+  const payload = JSON.stringify({ prompt: 'x'.repeat(4096), script: 'echo hi' });
+
+  function content(db: ReturnType<typeof openInboundDb>, id: string): string {
+    return (db.prepare('SELECT content FROM messages_in WHERE id = ?').get(id) as { content: string }).content;
+  }
+
+  function finish(
+    db: ReturnType<typeof openInboundDb>,
+    id: string,
+    status: 'completed' | 'failed' | 'cancelled',
+  ): void {
+    db.prepare('UPDATE messages_in SET status = ? WHERE id = ?').run(status, id);
+  }
+
+  it('keeps one series payload while preserving history and unrelated rows', () => {
+    const db = freshDb();
+    db.prepare(
+      "INSERT INTO messages_in (id, seq, kind, timestamp, status, series_id, content) VALUES ('chat-1', 1, 'chat', datetime('now'), 'completed', 'series-1', ?)",
+    ).run(payload);
+
+    insertTaskRow(db, {
+      id: 'old-completed',
+      seriesId: 'series-1',
+      processAfter: NOW,
+      recurrence: null,
+      content: payload,
+    });
+    finish(db, 'old-completed', 'completed');
+    insertTaskRow(db, {
+      id: 'old-failed',
+      seriesId: 'series-1',
+      processAfter: NOW,
+      recurrence: null,
+      content: payload,
+    });
+    finish(db, 'old-failed', 'failed');
+    insertTaskRow(db, {
+      id: 'cancelled',
+      seriesId: 'series-1',
+      processAfter: NOW,
+      recurrence: null,
+      content: payload,
+    });
+    finish(db, 'cancelled', 'cancelled');
+    insertTaskRow(db, {
+      id: 'other-series',
+      seriesId: 'series-2',
+      processAfter: NOW,
+      recurrence: null,
+      content: payload,
+    });
+    finish(db, 'other-series', 'completed');
+    insertTaskRow(db, {
+      id: 'current',
+      seriesId: 'series-1',
+      processAfter: NOW,
+      recurrence: '0 9 * * *',
+      content: payload,
+    });
+    finish(db, 'current', 'completed');
+
+    rearmRecurrence(
+      db,
+      { id: 'current', series_id: 'series-1', recurrence: '0 9 * * *', content: payload },
+      'next',
+      '2026-07-29T09:00:00.000Z',
+    );
+
+    expect(content(db, 'old-completed')).toBe(SUPERSEDED_TASK_CONTENT);
+    expect(content(db, 'old-failed')).toBe(SUPERSEDED_TASK_CONTENT);
+    expect(content(db, 'current')).toBe(SUPERSEDED_TASK_CONTENT);
+    expect(content(db, 'next')).toBe(payload);
+    expect(content(db, 'cancelled')).toBe(payload);
+    expect(content(db, 'other-series')).toBe(payload);
+    expect(content(db, 'chat-1')).toBe(payload);
+    expect(
+      db
+        .prepare(
+          "SELECT id, status, recurrence FROM messages_in WHERE series_id = 'series-1' AND kind = 'task' ORDER BY seq",
+        )
+        .all(),
+    ).toEqual([
+      { id: 'old-completed', status: 'completed', recurrence: null },
+      { id: 'old-failed', status: 'failed', recurrence: null },
+      { id: 'cancelled', status: 'cancelled', recurrence: null },
+      { id: 'current', status: 'completed', recurrence: null },
+      { id: 'next', status: 'pending', recurrence: '0 9 * * *' },
+    ]);
+    db.close();
+  });
+
+  it('rolls back the retired pointer and compaction when the next insert fails', () => {
+    const db = freshDb();
+    insertTaskRow(db, {
+      id: 'current',
+      seriesId: 'series-1',
+      processAfter: NOW,
+      recurrence: '0 9 * * *',
+      content: payload,
+    });
+    finish(db, 'current', 'completed');
+    insertTaskRow(db, {
+      id: 'duplicate',
+      seriesId: 'other-series',
+      processAfter: NOW,
+      recurrence: null,
+      content: payload,
+    });
+
+    expect(() =>
+      rearmRecurrence(
+        db,
+        { id: 'current', series_id: 'series-1', recurrence: '0 9 * * *', content: payload },
+        'duplicate',
+        '2026-07-29T09:00:00.000Z',
+      ),
+    ).toThrow();
+
+    expect(content(db, 'current')).toBe(payload);
+    expect(db.prepare('SELECT recurrence FROM messages_in WHERE id = ?').get('current')).toEqual({
+      recurrence: '0 9 * * *',
+    });
     db.close();
   });
 });

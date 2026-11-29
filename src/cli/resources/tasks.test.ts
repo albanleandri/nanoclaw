@@ -26,6 +26,7 @@ import { ensureContainerConfig, updateContainerConfigScalars } from '../../db/co
 import { grantScheduleAdmin } from '../../db/schedule-admin-grants.js';
 import { createSession, findSessionByAgentGroup, getSessionsByAgentGroup, taskThreadId } from '../../db/sessions.js';
 import { countDueMessages } from '../../db/session-db.js';
+import { insertTaskRow, SUPERSEDED_TASK_CONTENT } from '../../modules/scheduling/db.js';
 import { inboundDbPath, initSessionFolder } from '../../session-manager.js';
 import { dispatch } from '../dispatch.js';
 import { formatTasksTable } from '../format-tasks.js';
@@ -549,6 +550,67 @@ describe('tasks CLI resource', () => {
     const runRow = pending.find((p) => p.id === fired.row_id);
     expect(runRow?.recurrence).toBeNull(); // never re-armed into a phantom series
     expect(new Date(runRow!.process_after).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('run by an older occurrence id copies the current series payload', async () => {
+    const created = await dispatch(
+      {
+        id: 'c-old-row',
+        command: 'tasks-create',
+        args: {
+          prompt: 'daily digest',
+          script: 'echo "{}"',
+          name: 'digest',
+          recurrence: '0 9 * * *',
+        },
+      },
+      agentCtx('ag-1', 'chat-1'),
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const { series_id, session_id } = created.data as { series_id: string; session_id: string };
+
+    const seed = new Database(inboundDbPath('ag-1', session_id));
+    const current = seed.prepare('SELECT content, recurrence FROM messages_in WHERE id = ?').get(series_id) as {
+      content: string;
+      recurrence: string;
+    };
+    seed
+      .prepare('UPDATE messages_in SET status = ?, recurrence = NULL, content = ? WHERE id = ?')
+      .run('completed', SUPERSEDED_TASK_CONTENT, series_id);
+    insertTaskRow(seed, {
+      id: 'earlier-occurrence',
+      seriesId: series_id,
+      processAfter: '2026-01-15T09:00:00Z',
+      recurrence: null,
+      content: SUPERSEDED_TASK_CONTENT,
+    });
+    seed.prepare("UPDATE messages_in SET status = 'completed' WHERE id = 'earlier-occurrence'").run();
+    insertTaskRow(seed, {
+      id: 'current-occurrence',
+      seriesId: series_id,
+      processAfter: '2999-01-01T00:00:00Z',
+      recurrence: current.recurrence,
+      content: current.content,
+    });
+    seed.close();
+
+    const run = await dispatch(
+      { id: 'r-old-row', command: 'tasks-run', args: { id: 'earlier-occurrence' } },
+      agentCtx('ag-1', 'chat-1'),
+    );
+    expect(run.ok).toBe(true);
+    if (!run.ok) return;
+    const fired = run.data as { series_id: string; row_id: string };
+    expect(fired.series_id).toBe(series_id);
+
+    const db = new Database(inboundDbPath('ag-1', session_id), { readonly: true });
+    const firedContent = db.prepare('SELECT content FROM messages_in WHERE id = ?').get(fired.row_id) as {
+      content: string;
+    };
+    db.close();
+    expect(JSON.parse(firedContent.content)).toMatchObject({ script: 'echo "{}"' });
+    expect(JSON.parse(firedContent.content).prompt).toContain('daily digest');
   });
 
   it('task object exposes origin_session_id and created_at', async () => {

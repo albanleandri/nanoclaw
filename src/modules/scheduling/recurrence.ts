@@ -18,7 +18,7 @@ import { TIMEZONE } from '../../config.js';
 import { getRetryableTaskErrorAcks } from '../../db/session-db.js';
 import { log } from '../../log.js';
 import type { Session } from '../../types.js';
-import { clearRecurrence, getCompletedRecurring, insertRecurrence, trailingFailedRuns } from './db.js';
+import { getCompletedRecurring, rearmRecurrence, trailingFailedRuns } from './db.js';
 import { appendRunLog } from './run-log.js';
 
 // Consecutive failed runs (the series' trailing FAILED occurrences — derived
@@ -90,8 +90,7 @@ export async function handleRecurrence(
       if (failedRuns >= FAIL_PAUSE_CAP) {
         // Re-arm PAUSED at the cron time so `ncl tasks resume` revives the
         // series in place; leave the why in the run log.
-        insertRecurrence(inDb, msg, newId, cronNext.toISOString(), 'paused');
-        clearRecurrence(inDb, msg.id);
+        rearmRecurrence(inDb, msg, newId, cronNext.toISOString(), 'paused');
         const remedy = cause ? describeRemedy(cause) : 'fix the underlying failure';
         appendHostTaskNote(
           session.agent_group_id,
@@ -110,8 +109,7 @@ export async function handleRecurrence(
       const backoffAt = failedRuns > 0 ? Date.now() + failureBackoffMinutes(failedRuns) * 60_000 : 0;
       const nextRun = new Date(Math.max(cronNext.getTime(), backoffAt)).toISOString();
 
-      insertRecurrence(inDb, msg, newId, nextRun);
-      clearRecurrence(inDb, msg.id);
+      rearmRecurrence(inDb, msg, newId, nextRun);
 
       // The run log is the series' durable history, and a failed fire writes
       // nothing to it on its own — the runner's auto-append only covers a turn

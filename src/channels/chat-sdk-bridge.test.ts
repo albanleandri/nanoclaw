@@ -1,14 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Adapter, AdapterPostableMessage, RawMessage } from 'chat';
 
 import {
   buildOpenMultiSelectQuestionCard,
+  chatSdkLogger,
   createChatSdkBridge,
   formatMultiSelectOptionLabel,
   formatSelectedQuestionMarkdown,
   splitForLimit,
 } from './chat-sdk-bridge.js';
+import { log } from '../log.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function stubAdapter(partial: Partial<Adapter>): Adapter {
   return { name: 'stub', ...partial } as unknown as Adapter;
@@ -63,6 +69,75 @@ describe('splitForLimit', () => {
       expect(() => encodeURIComponent(chunk)).not.toThrow();
     }
     expect(chunks.join('')).toBe(text);
+  });
+});
+
+describe('chatSdkLogger', () => {
+  it('warns when queue mode expires an inbound message without logging text', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+
+    chatSdkLogger().info('message-expired', {
+      threadId: 'telegram:chat-1',
+      messageId: 'message-1',
+      messageText: 'secret plans',
+      extra: { text: 'more secrets' },
+    });
+
+    expect(warn).toHaveBeenCalledWith('chat-sdk: message-expired', {
+      threadId: 'telegram:chat-1',
+      messageId: 'message-1',
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret');
+  });
+
+  it('warns only when a dequeue skips older messages', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    const logger = chatSdkLogger();
+
+    logger.info('message-dequeued', { threadId: 't-1', messageId: 'm-1', skippedCount: 0 });
+    logger.info('message-queued', { threadId: 't-1', messageId: 'm-2' });
+    expect(warn).not.toHaveBeenCalled();
+
+    logger.info('message-dequeued', {
+      threadId: 't-1',
+      messageId: 'm-3',
+      skippedCount: 2,
+      text: 'never log me',
+    });
+    expect(warn).toHaveBeenCalledWith('chat-sdk: message-dequeued', {
+      threadId: 't-1',
+      messageId: 'm-3',
+      skippedCount: 2,
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('never log me');
+  });
+
+  it('keeps unrelated SDK diagnostics silent and prefixes child loss events', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    const logger = chatSdkLogger();
+
+    logger.debug('message text', { text: 'secret' });
+    logger.warn('adapter warning', { token: 'secret' });
+    logger.error('adapter error', { token: 'secret' });
+    expect(warn).not.toHaveBeenCalled();
+
+    logger.child('telegram').info('message-expired', { threadId: 't-1', messageId: 'm-1' });
+    expect(warn).toHaveBeenCalledWith('chat-sdk:telegram: message-expired', {
+      threadId: 't-1',
+      messageId: 'm-1',
+    });
+  });
+
+  it('never forwards malformed queue event data', () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    const logger = chatSdkLogger();
+
+    logger.info('message-dequeued', 'secret text');
+    expect(warn).not.toHaveBeenCalled();
+
+    logger.info('message-expired', 'secret text');
+    expect(warn).toHaveBeenCalledWith('chat-sdk: message-expired', {});
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret text');
   });
 });
 
@@ -254,6 +329,29 @@ describe('createChatSdkBridge.deliver — choice layouts', () => {
       expect(Buffer.byteLength(telegramPayload, 'utf8')).toBeLessThanOrEqual(64);
     }
     expect(JSON.stringify(buttons)).not.toContain('private value');
+  });
+
+  it('renders durable prompts without row metadata on one fallback row', async () => {
+    const { calls, postMessage } = makePostCapture();
+    const bridge = createChatSdkBridge({ adapter: stubAdapter({ postMessage }), supportsThreads: false });
+    await bridge.deliver('telegram:42', null, {
+      kind: 'chat-sdk',
+      content: {
+        type: 'choice_prompt',
+        callbackToken: 'AbCdEfGhIjKl',
+        title: 'Linux Quiz',
+        question: 'Pick one',
+        options: [
+          { id: 'optid001', label: 'A', selectedLabel: 'A', value: 'a' },
+          { id: 'optid002', label: 'B', selectedLabel: 'B', value: 'b' },
+        ],
+      },
+    });
+
+    const card = (calls[0].message as { card: { children: Array<{ type: string; children?: unknown[] }> } }).card;
+    const rows = card.children.filter((child) => child.type === 'actions');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].children).toHaveLength(2);
   });
 });
 

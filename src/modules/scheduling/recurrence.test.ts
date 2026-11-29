@@ -17,7 +17,7 @@ vi.mock('./run-log.js', () => ({
 
 import { TIMEZONE } from '../../config.js';
 import { ensureSchema, openInboundDb, openOutboundDbRw } from '../../db/session-db.js';
-import { insertTask, insertTaskRow } from './db.js';
+import { insertTask, insertTaskRow, SUPERSEDED_TASK_CONTENT } from './db.js';
 import { failureBackoffMinutes, handleRecurrence } from './recurrence.js';
 import { appendRunLog } from './run-log.js';
 import type { Session } from '../../types.js';
@@ -87,21 +87,24 @@ describe('handleRecurrence', () => {
     await handleRecurrence(db, fakeSession());
 
     const rows = db
-      .prepare(`SELECT id, status, process_after, recurrence, series_id FROM messages_in ORDER BY seq`)
+      .prepare(`SELECT id, status, process_after, recurrence, series_id, content FROM messages_in ORDER BY seq`)
       .all() as Array<{
       id: string;
       status: string;
       process_after: string;
       recurrence: string | null;
       series_id: string;
+      content: string;
     }>;
     expect(rows).toHaveLength(2);
     const original = rows.find((r) => r.id === 'task-1')!;
     const follow = rows.find((r) => r.id !== 'task-1')!;
     expect(original.recurrence).toBeNull();
+    expect(original.content).toBe(SUPERSEDED_TASK_CONTENT);
     expect(follow.status).toBe('pending');
     expect(follow.recurrence).toBe('0 9 * * *');
     expect(follow.series_id).toBe('task-1');
+    expect(JSON.parse(follow.content).prompt).toBe('daily digest');
     expect(new Date(follow.process_after).getTime()).toBeGreaterThan(Date.now());
   });
 

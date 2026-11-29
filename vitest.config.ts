@@ -16,11 +16,13 @@ export default defineConfig({
       // cannot regress silently. Raise when it genuinely improves; lower only
       // deliberately. Mirrored for the agent-runner in
       // container/agent-runner/scripts/check-coverage.ts.
+      // 2026-11-29: raised after the session-wide adversarial audit measured
+      // 71.54% statements, 64.48% branches, 78.67% functions, 74.62% lines.
       thresholds: {
-        statements: 66,
-        branches: 60,
-        functions: 72,
-        lines: 69,
+        statements: 71,
+        branches: 64,
+        functions: 78,
+        lines: 74,
       },
     },
   },

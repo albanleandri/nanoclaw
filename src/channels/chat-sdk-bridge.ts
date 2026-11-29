@@ -23,6 +23,7 @@ import {
   type CardElement,
   type Adapter,
   type ConcurrencyStrategy,
+  type Logger,
   type Message as ChatMessage,
 } from 'chat';
 import { log } from '../log.js';
@@ -35,6 +36,39 @@ import type { ChannelAdapter, ChannelSetup, InboundMessage } from './adapter.js'
 
 const multiSelectQuestionState = new Map<string, Set<string>>();
 const multiSelectQuestionPrompts = new Map<string, string>();
+
+/**
+ * Surface only Chat SDK queue-loss events. The SDK emits them at info level,
+ * while its other log records may contain message text or adapter data that
+ * does not belong in host logs.
+ */
+export function chatSdkLogger(prefix = 'chat-sdk'): Logger {
+  return {
+    child: (name: string) => chatSdkLogger(`${prefix}:${name}`),
+    debug: () => {},
+    info: (message, ...args) => {
+      const data = lostMessageData(message, args[0]);
+      if (data) log.warn(`${prefix}: ${message}`, data);
+    },
+    warn: () => {},
+    error: () => {},
+  };
+}
+
+/** Return the bounded, text-free fields for an SDK event that lost inbound work. */
+function lostMessageData(message: string, data: unknown): Record<string, unknown> | undefined {
+  if (message !== 'message-expired' && message !== 'message-dequeued') return undefined;
+  if (!isRecord(data)) return message === 'message-expired' ? {} : undefined;
+  if (message === 'message-dequeued' && !(typeof data.skippedCount === 'number' && data.skippedCount > 0)) {
+    return undefined;
+  }
+
+  const safe: Record<string, unknown> = {};
+  if (typeof data.threadId === 'string') safe.threadId = data.threadId;
+  if (typeof data.messageId === 'string') safe.messageId = data.messageId;
+  if (message === 'message-dequeued') safe.skippedCount = data.skippedCount;
+  return safe;
+}
 
 function selectedValuesLabel(options: NormalizedOption[], selected: Set<string>): string {
   const labels = options.filter((opt) => selected.has(opt.value)).map((opt) => opt.selectedLabel);
@@ -387,7 +421,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
         userName: adapter.userName || 'NanoClaw',
         concurrency: config.concurrency ?? 'concurrent',
         state,
-        logger: 'silent',
+        logger: chatSdkLogger(),
       });
 
       // Four SDK dispatch paths — bridge just forwards. All per-wiring

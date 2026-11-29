@@ -87,6 +87,13 @@ It separately adds a formatting-time `current_time`. Both are localized for
 the session and are prompt context only—the stored UTC values and due-time
 rules are not modified.
 
+When a recurring task is re-armed, the host inserts the next occurrence and
+then replaces the payload of older completed/failed occurrences in that series
+with `{"superseded":true}` in the same transaction. The rows, statuses, and
+timestamps remain for run counts, last-run reporting, and failure streaks;
+cancelled and live occurrences retain their payload. SQLite can reuse the
+freed pages without an automatic `VACUUM`.
+
 ### 2.2 `delivered`
 
 Host writes here after handing a `messages_out` row to the channel adapter. Container reads `platform_message_id` to target edits and reactions.
