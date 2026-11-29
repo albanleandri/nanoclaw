@@ -171,6 +171,26 @@ describe('multi-message chat batches', () => {
   });
 });
 
+describe('durable choice responses', () => {
+  it('exposes a structured choice_response event instead of an empty chat message', () => {
+    insertMessage('choice-response-token', 'chat', {
+      type: 'choice_response',
+      interaction_id: 'find-large-files',
+      value: 'answer_a',
+      label: 'A',
+      metadata: { subject: 'linux', item_id: 'find-large-files' },
+      answered_at: '2026-11-28T10:00:00.000Z',
+    });
+
+    const result = formatMessages(getPendingMessages());
+    expect(result).toContain('<choice_response');
+    expect(result).toContain('interaction_id="find-large-files"');
+    expect(result).toContain('value="answer_a"');
+    expect(result).toContain('&quot;subject&quot;:&quot;linux&quot;');
+    expect(result).not.toContain('<message ');
+  });
+});
+
 describe('slash command parsing', () => {
   it('matches /clear as an exact command, not an arbitrary prefix', () => {
     for (const text of ['/clear-all', '/clearfoo', '/clear/path', '/clear@']) {

@@ -19,7 +19,7 @@ interface ChannelSetup {
 interface ConversationConfig {
   platformId: string;
   agentGroupId: string;
-  triggerPattern?: string;       // regex string (for native channels)
+  triggerPattern?: string; // regex string (for native channels)
   requiresTrigger: boolean;
   sessionMode: 'shared' | 'per-thread';
 }
@@ -46,14 +46,14 @@ interface ChannelAdapter {
 interface InboundMessage {
   id: string;
   kind: 'chat' | 'chat-sdk';
-  content: unknown;       // JSON blob — NanoClaw chat format or Chat SDK SerializedMessage
+  content: unknown; // JSON blob — NanoClaw chat format or Chat SDK SerializedMessage
   timestamp: string;
 }
 
 // Outbound message from host to adapter
 interface OutboundMessage {
   kind: 'chat' | 'chat-sdk';
-  content: unknown;       // JSON blob — matches the kind
+  content: unknown; // JSON blob — matches the kind
 }
 ```
 
@@ -62,10 +62,7 @@ interface OutboundMessage {
 Wraps a Chat SDK adapter + Chat instance to conform to the NanoClaw ChannelAdapter interface. Trunk ships the bridge and the channel registry only — platform-specific Chat SDK adapters (Discord, Slack, Telegram, etc.) and native adapters (WhatsApp/Baileys) are installed by the `/add-<channel>` skills from the `channels` branch.
 
 ```typescript
-function createChatSdkBridge(
-  adapter: Adapter,
-  chatConfig: { concurrency?: ConcurrencyStrategy }
-): ChannelAdapter {
+function createChatSdkBridge(adapter: Adapter, chatConfig: { concurrency?: ConcurrencyStrategy }): ChannelAdapter {
   let chat: Chat;
   let hostCallbacks: ChannelSetup;
 
@@ -132,11 +129,9 @@ function createChatSdkBridge(
       if (message.kind === 'chat-sdk') {
         const content = message.content as Record<string, unknown>;
         if (content.operation === 'edit') {
-          await adapter.editMessage(tid, content.messageId as string, 
-            { markdown: content.text as string });
+          await adapter.editMessage(tid, content.messageId as string, { markdown: content.text as string });
         } else if (content.operation === 'reaction') {
-          await adapter.addReaction(tid, content.messageId as string, 
-            content.emoji as string);
+          await adapter.addReaction(tid, content.messageId as string, content.emoji as string);
         } else {
           await adapter.postMessage(tid, content as AdapterPostableMessage);
         }
@@ -154,7 +149,9 @@ function createChatSdkBridge(
       await chat.shutdown();
     },
 
-    isConnected() { return true; },
+    isConnected() {
+      return true;
+    },
 
     updateConversations(conversations) {
       // Subscribe new conversations, could unsubscribe removed ones
@@ -188,7 +185,7 @@ function createWhatsAppChannel(): ChannelAdapter {
       socket.on('messages.upsert', (event) => {
         for (const msg of event.messages) {
           const jid = msg.key.remoteJid;
-          const conv = config.conversations.find(c => c.platformId === jid);
+          const conv = config.conversations.find((c) => c.platformId === jid);
 
           // Trigger check (native — adapter does this, not host)
           if (conv?.requiresTrigger && conv.triggerPattern) {
@@ -226,7 +223,9 @@ function createWhatsAppChannel(): ChannelAdapter {
       await socket.logout();
     },
 
-    isConnected() { return !!socket; },
+    isConnected() {
+      return !!socket;
+    },
   };
 }
 ```
@@ -236,6 +235,7 @@ function createWhatsAppChannel(): ChannelAdapter {
 ### messages_in content examples
 
 **`chat`** — simple NanoClaw format:
+
 ```json
 {
   "sender": "John",
@@ -247,6 +247,7 @@ function createWhatsAppChannel(): ChannelAdapter {
 ```
 
 **`chat-sdk`** — full Chat SDK `SerializedMessage`:
+
 ```json
 {
   "_type": "chat:Message",
@@ -263,6 +264,7 @@ function createWhatsAppChannel(): ChannelAdapter {
 ```
 
 **Question response** (from user clicking an interactive card):
+
 ```json
 {
   "sender": "John",
@@ -274,19 +276,83 @@ function createWhatsAppChannel(): ChannelAdapter {
 }
 ```
 
+**Durable choice response** (host-generated session wake):
+
+```json
+{
+  "type": "choice_response",
+  "interaction_id": "find-large-files",
+  "value": "answer_a",
+  "label": "A",
+  "metadata": { "subject": "linux", "item_id": "find-large-files" },
+  "answered_at": "2026-11-28T11:00:00.000Z"
+}
+```
+
+### Durable choice prompt tool
+
+`mcp__nanoclaw__send_choice_prompt` accepts `title`, `question`, either a flat
+`options` list or explicit `rows`, optional `layout` (`auto`, `horizontal`, or
+`vertical`), optional `interaction_id` and JSON `metadata`, and `expires_in` in
+seconds (60 seconds through 30 days; seven days by default). It queues the
+prompt and returns immediately. Telegram receives short opaque callback IDs;
+the full values remain in the host database. Channels without callback buttons
+receive a readable numbered list and instructions to reply with the label.
+
+For example, migrate a blocking Linux quiz question from:
+
+```json
+{
+  "tool": "mcp__nanoclaw__ask_user_question",
+  "arguments": {
+    "title": "Linux Quiz · 1/3",
+    "question": "Which command finds large files?",
+    "options": ["A — find", "B — du", "C — ls"],
+    "layout": "vertical"
+  }
+}
+```
+
+to a durable prompt:
+
+```json
+{
+  "tool": "mcp__nanoclaw__send_choice_prompt",
+  "arguments": {
+    "title": "Linux Quiz · 1/3",
+    "question": "Which command finds large files?",
+    "rows": [
+      [{ "label": "A — find", "value": "answer_a" }],
+      [{ "label": "B — du", "value": "answer_b" }],
+      [{ "label": "C — ls", "value": "answer_c" }]
+    ],
+    "interaction_id": "find-large-files",
+    "expires_in": 604800,
+    "metadata": { "subject": "linux", "item_id": "find-large-files" }
+  }
+}
+```
+
+The quiz turn should end after sending. A later `choice_response` event carries
+the selected value and metadata; that new turn grades the answer, stores
+progress, explains the result, and sends the next durable prompt.
+
 ### messages_out content examples
 
 **Normal chat message:**
+
 ```json
 { "text": "LGTM, merging now" }
 ```
 
 **Chat SDK markdown:**
+
 ```json
 { "markdown": "## Review Summary\n**Status**: Approved\n\nNo issues found." }
 ```
 
 **Card:**
+
 ```json
 {
   "card": {
@@ -294,10 +360,13 @@ function createWhatsAppChannel(): ChannelAdapter {
     "title": "Deployment Approval",
     "children": [
       { "type": "text", "content": "Deploy 2.1.0 to production?" },
-      { "type": "actions", "children": [
-        { "type": "button", "id": "approve", "label": "Approve", "style": "primary" },
-        { "type": "button", "id": "reject", "label": "Reject", "style": "danger" }
-      ]}
+      {
+        "type": "actions",
+        "children": [
+          { "type": "button", "id": "approve", "label": "Approve", "style": "primary" },
+          { "type": "button", "id": "reject", "label": "Reject", "style": "danger" }
+        ]
+      }
     ]
   },
   "fallbackText": "Deployment Approval: Deploy 2.1.0 to production? [Approve] [Reject]"
@@ -305,6 +374,7 @@ function createWhatsAppChannel(): ChannelAdapter {
 ```
 
 **Ask user question:**
+
 ```json
 {
   "operation": "ask_question",
@@ -320,16 +390,19 @@ function createWhatsAppChannel(): ChannelAdapter {
 ```
 
 **Edit message:**
+
 ```json
 { "operation": "edit", "messageId": "3", "text": "Updated: LGTM with minor comments on line 42" }
 ```
 
 **Reaction:**
+
 ```json
 { "operation": "reaction", "messageId": "5", "emoji": "thumbs_up" }
 ```
 
 **System action:**
+
 ```json
 { "action": "reset_session", "payload": { "session_id": "sess-123", "reason": "Skills updated" } }
 ```

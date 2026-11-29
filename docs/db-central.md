@@ -233,6 +233,44 @@ CREATE TABLE pending_questions (
 );
 ```
 
+### 1.9a `choice_interactions`
+
+Durable, non-blocking choice prompts live here. The callback carries only
+`callback_token` plus an opaque option id; the real value and metadata stay in
+the central DB. Each row is bound to the originating agent group, session,
+messaging group, chat, and user. `pending → answered|expired` is atomic, and
+`event_enqueued_at` lets startup/sweep reconciliation close the cross-database
+gap between the central claim and the stable session inbound event.
+
+```sql
+CREATE TABLE choice_interactions (
+  callback_token      TEXT PRIMARY KEY,
+  interaction_id      TEXT NOT NULL,
+  agent_group_id      TEXT NOT NULL REFERENCES agent_groups(id) ON DELETE CASCADE,
+  session_id          TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  messaging_group_id  TEXT NOT NULL REFERENCES messaging_groups(id) ON DELETE CASCADE,
+  user_id             TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message_out_id      TEXT NOT NULL UNIQUE,
+  platform_message_id TEXT,
+  channel_type        TEXT NOT NULL,
+  platform_id         TEXT NOT NULL,
+  thread_id           TEXT,
+  title               TEXT NOT NULL,
+  question            TEXT NOT NULL,
+  options_json        TEXT NOT NULL,
+  metadata_json       TEXT NOT NULL,
+  status              TEXT NOT NULL, -- pending | answered | expired
+  expires_at          TEXT NOT NULL,
+  created_at          TEXT NOT NULL,
+  answered_at         TEXT,
+  answered_option_id  TEXT,
+  resolved_at         TEXT,
+  event_enqueued_at   TEXT
+);
+```
+
+Access layer: `src/db/choice-interactions.ts`.
+
 ### 1.10 `agent_destinations`
 
 Permission ACL _and_ name-resolution map for outbound sending. An agent asking to `send_message(to="dev-channel")` must have a row here with `local_name = 'dev-channel'`, or the send is rejected as `unknown destination`.
@@ -610,6 +648,7 @@ Migrations live in `src/db/migrations/`, one file per migration. Runner: `runMig
 | 033 | `033-agent-group-memory-control.ts`       | Group-scoped neutral-memory mode, migration state, designated writer, maintenance fence, and default-row trigger                                                     |
 | 034 | `034-shared-resource-control.ts`          | Shared-resource reconciliation state and approved writer-owner control                                                                                               |
 | 035 | `035-host-integrations.ts`                | Host integration profiles, per-group operation grants, and metadata-only invocation audit                                                                            |
+| 036 | `036-choice-interactions.ts`              | Durable one-shot choice ownership, expiry, answer state, and session-event reconciliation                                                                            |
 
 Numbered files jump 002 → 008: the early `pending_approvals` / `agent_destinations` / title-options migrations were refactored into the three name-keyed `module-*` migrations listed above, and no `003`–`007` numbered files exist. Because the runner keys on `name` (not the numeric `version`), the gap is cosmetic.
 

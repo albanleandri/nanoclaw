@@ -55,6 +55,7 @@ export * from './agent-group-memory-control.js';
 export * from './shared-resource-control.js';
 export * from './integration-profiles.js';
 export * from './integration-invocations.js';
+export * from './choice-interactions.js';
 export {
   getContainerConfig,
   getAllContainerConfigs,

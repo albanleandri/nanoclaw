@@ -11,7 +11,15 @@ registerCapability({
     { kind: 'host-action', entrypoint: 'host:send-message' },
     { kind: 'protocol-tool', runtimeIds: ['openai-protocol-loop'], entrypoint: 'tool:send_message' },
   ],
-  mcpTools: ['add_reaction', 'ask_user_question', 'edit_message', 'send_card', 'send_file', 'send_message'],
+  mcpTools: [
+    'add_reaction',
+    'ask_user_question',
+    'edit_message',
+    'send_card',
+    'send_choice_prompt',
+    'send_file',
+    'send_message',
+  ],
 });
 
 registerCapability({

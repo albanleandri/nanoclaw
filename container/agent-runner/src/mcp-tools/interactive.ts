@@ -20,6 +20,11 @@ function generateId(): string {
   return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function generateOpaqueId(bytes = 9): string {
+  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  return Buffer.from(values).toString('base64url');
+}
+
 function routing() {
   return getSessionRouting();
 }
@@ -73,6 +78,99 @@ const CARD_PART_SCHEMA = Object.freeze({
   required: ['type'],
 });
 
+type Layout = 'auto' | 'horizontal' | 'vertical';
+type RawChoice = string | { label: string; selectedLabel?: string; value?: string };
+interface NormalizedChoice {
+  label: string;
+  selectedLabel: string;
+  value: string;
+}
+
+function normalizeChoice(raw: RawChoice): NormalizedChoice | null {
+  if (typeof raw === 'string') {
+    const label = raw.trim();
+    return label ? { label, selectedLabel: label, value: raw } : null;
+  }
+  if (!raw || typeof raw !== 'object' || typeof raw.label !== 'string' || !raw.label.trim()) return null;
+  return {
+    label: raw.label.trim(),
+    selectedLabel:
+      typeof raw.selectedLabel === 'string' && raw.selectedLabel.trim() ? raw.selectedLabel.trim() : raw.label.trim(),
+    value: typeof raw.value === 'string' ? raw.value : raw.label,
+  };
+}
+
+function normalizeChoiceInput(
+  args: Record<string, unknown>,
+): { options: NormalizedChoice[]; rows: number[][]; layout: Layout } | { error: string } {
+  const layout = (args.layout ?? 'auto') as Layout;
+  if (!['auto', 'horizontal', 'vertical'].includes(layout)) {
+    return { error: 'layout must be auto, horizontal, or vertical' };
+  }
+
+  const options: NormalizedChoice[] = [];
+  const rows: number[][] = [];
+  if (args.rows !== undefined) {
+    if (!Array.isArray(args.rows) || args.rows.length === 0) return { error: 'rows must be a non-empty array' };
+    for (const rawRow of args.rows) {
+      if (!Array.isArray(rawRow) || rawRow.length === 0) return { error: 'each row must contain at least one option' };
+      const indexes: number[] = [];
+      for (const raw of rawRow) {
+        const normalized = normalizeChoice(raw as RawChoice);
+        if (!normalized) return { error: 'every row option needs a non-empty label' };
+        indexes.push(options.length);
+        options.push(normalized);
+      }
+      rows.push(indexes);
+    }
+  } else {
+    if (!Array.isArray(args.options) || args.options.length === 0) {
+      return { error: 'options or rows are required' };
+    }
+    for (const raw of args.options) {
+      const normalized = normalizeChoice(raw as RawChoice);
+      if (!normalized) return { error: 'every option needs a non-empty label' };
+      options.push(normalized);
+    }
+    if (layout === 'vertical') {
+      rows.push(...options.map((_, index) => [index]));
+    } else {
+      // Telegram allows at most eight buttons in one inline-keyboard row.
+      // Keep the historical single-row shape where possible, then wrap
+      // larger legacy flat lists instead of rejecting them.
+      for (let start = 0; start < options.length; start += 8) {
+        rows.push(options.slice(start, start + 8).map((_, offset) => start + offset));
+      }
+    }
+  }
+
+  if (options.length > 20) return { error: 'at most 20 options are allowed' };
+  if (rows.length > 20 || rows.some((row) => row.length > 8)) {
+    return { error: 'at most 20 rows and 8 buttons per row are allowed' };
+  }
+  if (options.some((option) => option.label.length > 100 || option.selectedLabel.length > 200)) {
+    return { error: 'option labels must be at most 100 characters (selectedLabel: 200)' };
+  }
+  if (options.some((option) => option.value.length > 2_000))
+    return { error: 'option values must be at most 2000 characters' };
+  return { options, rows, layout };
+}
+
+const CHOICE_SCHEMA = {
+  oneOf: [
+    { type: 'string' },
+    {
+      type: 'object',
+      properties: {
+        label: { type: 'string' },
+        selectedLabel: { type: 'string' },
+        value: { type: 'string' },
+      },
+      required: ['label'],
+    },
+  ],
+} as const;
+
 export const askUserQuestion: McpToolDefinition = {
   tool: {
     name: 'ask_user_question',
@@ -85,21 +183,18 @@ export const askUserQuestion: McpToolDefinition = {
         question: { type: 'string', description: 'The question to ask' },
         options: {
           type: 'array',
-          items: {
-            oneOf: [
-              { type: 'string' },
-              {
-                type: 'object',
-                properties: {
-                  label: { type: 'string' },
-                  selectedLabel: { type: 'string' },
-                  value: { type: 'string' },
-                },
-                required: ['label'],
-              },
-            ],
-          },
+          items: CHOICE_SCHEMA,
           description: 'Options for the user to choose from (string or {label, selectedLabel?, value?})',
+        },
+        rows: {
+          type: 'array',
+          items: { type: 'array', items: CHOICE_SCHEMA },
+          description: 'Explicit keyboard rows. When supplied, this replaces the flat options array.',
+        },
+        layout: {
+          type: 'string',
+          enum: ['auto', 'horizontal', 'vertical'],
+          description: 'Layout for flat options. auto (default) preserves the existing one-row behavior.',
         },
         multiple: {
           type: 'boolean',
@@ -108,28 +203,20 @@ export const askUserQuestion: McpToolDefinition = {
         },
         timeout: { type: 'number', description: 'Timeout in seconds (default: 300)' },
       },
-      required: ['title', 'question', 'options'],
+      required: ['title', 'question'],
     },
   },
   async handler(args) {
     const title = args.title as string;
     const question = args.question as string;
-    const rawOptions = args.options as unknown[];
     const multiple = (args.multiple as boolean) || false;
     const timeout = ((args.timeout as number) || 300) * 1000;
-    if (!title || !question || !rawOptions?.length) {
-      return err('title, question, and options are required');
+    if (!title || !question) {
+      return err('title and question are required');
     }
-
-    const options = rawOptions.map((o) => {
-      if (typeof o === 'string') return { label: o, selectedLabel: o, value: o };
-      const obj = o as { label: string; selectedLabel?: string; value?: string };
-      return {
-        label: obj.label,
-        selectedLabel: obj.selectedLabel ?? obj.label,
-        value: obj.value ?? obj.label,
-      };
-    });
+    const normalized = normalizeChoiceInput(args);
+    if ('error' in normalized) return err(normalized.error);
+    const { options, rows, layout } = normalized;
 
     const questionId = generateId();
     const r = routing();
@@ -149,12 +236,14 @@ export const askUserQuestion: McpToolDefinition = {
         title,
         question,
         options,
+        rows,
+        layout,
         multiple,
       }),
     });
     if (inReplyTo) markCompleted([inReplyTo]);
 
-    log(`ask_user_question: ${questionId} → "${question}" [${options.join(', ')}]`);
+    log(`ask_user_question: ${questionId} → "${question}" [${options.map((option) => option.label).join(', ')}]`);
 
     // Poll for response in inbound.db (host writes the response there)
     const deadline = Date.now() + timeout;
@@ -178,12 +267,100 @@ export const askUserQuestion: McpToolDefinition = {
   },
 };
 
+export const sendChoicePrompt: McpToolDefinition = {
+  tool: {
+    name: 'send_choice_prompt',
+    description:
+      'Send a durable multiple-choice prompt and return immediately. Use this for self-paced quizzes or any answer that may arrive after the current turn. The eventual click wakes this same agent session as a structured choice_response event.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        title: { type: 'string', description: 'Short card title' },
+        question: { type: 'string', description: 'Question shown above the buttons' },
+        options: { type: 'array', items: CHOICE_SCHEMA, description: 'Flat choice list' },
+        rows: {
+          type: 'array',
+          items: { type: 'array', items: CHOICE_SCHEMA },
+          description: 'Explicit keyboard rows; use one option per row for long labels',
+        },
+        layout: { type: 'string', enum: ['auto', 'horizontal', 'vertical'], default: 'auto' },
+        interaction_id: {
+          type: 'string',
+          description: 'Optional client-visible correlation id returned in the future choice_response event',
+        },
+        expires_in: {
+          type: 'number',
+          description: 'Lifetime in seconds (default 604800 / 7 days; range 60 seconds to 30 days)',
+        },
+        metadata: {
+          type: 'object',
+          description: 'Small JSON object returned unchanged with the future choice_response event',
+        },
+      },
+      required: ['title', 'question'],
+    },
+  },
+  async handler(args) {
+    const title = typeof args.title === 'string' ? args.title.trim() : '';
+    const question = typeof args.question === 'string' ? args.question.trim() : '';
+    if (!title || !question) return err('title and question are required');
+    if (title.length > 200 || question.length > 4_000)
+      return err('title must be at most 200 characters and question at most 4000');
+
+    const normalized = normalizeChoiceInput(args);
+    if ('error' in normalized) return err(normalized.error);
+    const expiresIn = args.expires_in === undefined ? 604_800 : Number(args.expires_in);
+    if (!Number.isInteger(expiresIn) || expiresIn < 60 || expiresIn > 2_592_000) {
+      return err('expires_in must be an integer from 60 to 2592000 seconds');
+    }
+    const metadata = args.metadata === undefined ? {} : args.metadata;
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return err('metadata must be an object');
+    if (JSON.stringify(metadata).length > 8_000) return err('metadata must be at most 8000 JSON characters');
+
+    const callbackToken = generateOpaqueId();
+    const interactionId =
+      typeof args.interaction_id === 'string' && args.interaction_id.trim()
+        ? args.interaction_id.trim()
+        : `choice-${callbackToken}`;
+    if (interactionId.length > 128) return err('interaction_id must be at most 128 characters');
+
+    const options = normalized.options.map((option) => ({ ...option, id: generateOpaqueId(6) }));
+    const id = generateId();
+    const r = routing();
+    const inReplyTo = getCurrentInReplyTo();
+    if (!inReplyTo) return err('send_choice_prompt must run while handling an inbound user or choice response');
+
+    writeMessageOut({
+      id,
+      in_reply_to: inReplyTo,
+      kind: 'chat-sdk',
+      platform_id: r.platform_id,
+      channel_type: r.channel_type,
+      thread_id: r.thread_id,
+      content: JSON.stringify({
+        type: 'choice_prompt',
+        callbackToken,
+        interactionId,
+        expiresIn,
+        metadata,
+        title,
+        question,
+        options,
+        rows: normalized.rows,
+        layout: normalized.layout,
+      }),
+    });
+    log(`send_choice_prompt: ${callbackToken} (${interactionId})`);
+    return ok(`Choice prompt queued (interaction_id: ${interactionId})`);
+  },
+};
+
 export const sendCard: McpToolDefinition = {
   tool: {
     name: 'send_card',
     description:
       'Send a display-only card (title, description, text/structured children, optional web-link buttons) to the current conversation. ' +
-      'Returns immediately. Never renders callback buttons: to let the user choose something, use ask_user_question.',
+      'Returns immediately. Never renders callback buttons: use ask_user_question for a synchronous choice or send_choice_prompt for a durable one.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -243,4 +420,4 @@ export const sendCard: McpToolDefinition = {
   },
 };
 
-registerTools([askUserQuestion, sendCard]);
+registerTools([askUserQuestion, sendChoicePrompt, sendCard]);

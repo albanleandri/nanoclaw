@@ -58,6 +58,7 @@ import {
   wakeContainer,
 } from './container-runner.js';
 import type { Session } from './types.js';
+import { reconcileDurableChoiceResponses } from './modules/interactive/index.js';
 
 /**
  * SQLite TIMESTAMP columns store UTC without a timezone marker. Date.parse
@@ -195,6 +196,10 @@ async function sweep(): Promise<void> {
     const fallbackRecovery = await recoverFallbackDispatches();
     if (fallbackRecovery.recovered > 0 || fallbackRecovery.failed > 0) {
       log.warn('Recovered queued fallback dispatches', fallbackRecovery);
+    }
+    const choiceRecovery = reconcileDurableChoiceResponses();
+    if (choiceRecovery.enqueued > 0 || choiceRecovery.expired > 0 || choiceRecovery.pruned > 0) {
+      log.info('Reconciled durable choice interactions', choiceRecovery);
     }
     const sessions = getActiveSessions();
     for (const session of sessions) {

@@ -225,6 +225,7 @@ function createTelegramChannelAdapter(options: {
   const bridge = createChatSdkBridge({
     adapter: telegramAdapter,
     concurrency: 'concurrent',
+    supportsCallbackButtons: true,
     extractReplyContext,
     supportsThreads: false,
     transformOutboundText: (text: string) => sanitizeTelegramLegacyMarkdown(parseTextStyles(text, 'telegram')),

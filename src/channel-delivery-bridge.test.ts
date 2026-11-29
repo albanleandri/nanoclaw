@@ -24,4 +24,46 @@ describe('channel delivery bridge', () => {
       files: undefined,
     });
   });
+
+  it('renders a readable numbered fallback when callback buttons are unavailable', async () => {
+    const deliver = vi.fn().mockResolvedValue('platform-id');
+    const bridge = createChannelDeliveryBridge(() => ({ deliver, supportsCallbackButtons: false }));
+
+    await bridge.deliver(
+      'cli',
+      'local',
+      null,
+      'chat-sdk',
+      JSON.stringify({
+        type: 'choice_prompt',
+        title: 'Linux Quiz',
+        question: 'Which command?',
+        options: [{ label: 'A — find' }, { label: 'B — du' }, { label: 'C — ls' }],
+      }),
+    );
+
+    expect(deliver).toHaveBeenCalledWith('local', null, {
+      kind: 'chat',
+      content: {
+        text: expect.stringMatching(
+          /Linux Quiz[\s\S]*Which command\?[\s\S]*1\. A — find[\s\S]*2\. B — du[\s\S]*3\. C — ls[\s\S]*does not support choice buttons/i,
+        ),
+      },
+      files: undefined,
+    });
+  });
+
+  it('preserves callback-capable delivery payloads unchanged', async () => {
+    const deliver = vi.fn().mockResolvedValue('platform-id');
+    const bridge = createChannelDeliveryBridge(() => ({ deliver, supportsCallbackButtons: true }));
+    const content = { type: 'choice_prompt', title: 'Quiz', question: 'Pick', options: ['A'] };
+
+    await bridge.deliver('telegram', 'telegram:42', null, 'chat-sdk', JSON.stringify(content));
+
+    expect(deliver).toHaveBeenCalledWith('telegram:42', null, {
+      kind: 'chat-sdk',
+      content,
+      files: undefined,
+    });
+  });
 });

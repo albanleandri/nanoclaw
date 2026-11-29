@@ -16,6 +16,12 @@ import {
   isTaskThread,
   TASKS_SYSTEM_THREAD_ID,
 } from './db/sessions.js';
+import {
+  createChoiceInteraction,
+  getChoiceInteraction,
+  getChoiceInteractionByPublicId,
+  updateChoicePlatformMessageId,
+} from './db/choice-interactions.js';
 import { getAgentGroup } from './db/agent-groups.js';
 import { getDb, hasTable } from './db/connection.js';
 import {
@@ -41,6 +47,9 @@ import {
   recordDirectDelivery,
 } from './orchestration/run-store.js';
 import { authorizeChannelDestination } from './channel-destination-auth.js';
+import { namespacedUserId } from './platform-id.js';
+import type { ChoiceInteractionOption } from './types.js';
+import { getMessagingGroupByPlatform } from './db/messaging-groups.js';
 
 const ACTIVE_POLL_MS = 1000;
 const SWEEP_POLL_MS = 60_000;
@@ -396,6 +405,10 @@ export async function deliverMessage(
   // which was the pre-refactor bug).
   authorizeChannelDestination(session, msg.channel_type, msg.platform_id);
 
+  if (content.type === 'choice_prompt') {
+    persistChoicePrompt(content, msg, session, inDb);
+  }
+
   // Track pending questions for ask_user_question flow.
   // Guarded: without the interactive module, `pending_questions` doesn't
   // exist and we skip persistence — the card still delivers to the user,
@@ -456,6 +469,9 @@ export async function deliverMessage(
     withPlatformMessageId(content, msg.content, session.agent_group_id),
     files,
   );
+  if (content.type === 'choice_prompt' && typeof content.callbackToken === 'string' && platformMsgId) {
+    updateChoicePlatformMessageId(content.callbackToken, platformMsgId);
+  }
   log.info('Message delivered', {
     id: msg.id,
     channelType: msg.channel_type,
@@ -467,6 +483,133 @@ export async function deliverMessage(
   clearOutbox(session.agent_group_id, session.id, msg.id);
 
   return platformMsgId;
+}
+
+function originatingChoiceUser(
+  inDb: Database.Database,
+  inReplyTo: string | null,
+  channelType: string,
+  session: Session,
+): string | null {
+  if (!inReplyTo) return null;
+  const row = inDb.prepare('SELECT content FROM messages_in WHERE id = ?').get(inReplyTo) as
+    { content: string } | undefined;
+  if (!row) return null;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(row.content) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (parsed.type === 'choice_response' && typeof parsed.interaction_id === 'string') {
+    const callbackToken = inReplyTo.startsWith('choice-response-') ? inReplyTo.slice('choice-response-'.length) : '';
+    if (callbackToken) return getChoiceInteraction(callbackToken)?.user_id ?? null;
+    return getChoiceInteractionByPublicId(session.agent_group_id, session.id, parsed.interaction_id)?.user_id ?? null;
+  }
+  const author =
+    parsed.author && typeof parsed.author === 'object' ? (parsed.author as Record<string, unknown>) : undefined;
+  const raw =
+    (typeof parsed.senderId === 'string' && parsed.senderId) ||
+    (typeof author?.userId === 'string' && author.userId) ||
+    (typeof parsed.sender === 'string' && parsed.sender) ||
+    null;
+  return raw ? namespacedUserId(channelType, raw) : null;
+}
+
+function persistChoicePrompt(
+  content: Record<string, unknown>,
+  msg: {
+    id: string;
+    in_reply_to: string | null;
+    channel_type: string | null;
+    platform_id: string | null;
+    thread_id: string | null;
+  },
+  session: Session,
+  inDb: Database.Database,
+): void {
+  if (
+    typeof content.callbackToken !== 'string' ||
+    !/^[A-Za-z0-9_-]{8,24}$/.test(content.callbackToken) ||
+    typeof content.interactionId !== 'string' ||
+    content.interactionId.length > 128 ||
+    typeof content.title !== 'string' ||
+    content.title.length > 200 ||
+    typeof content.question !== 'string' ||
+    content.question.length > 4_000 ||
+    !Array.isArray(content.options) ||
+    !msg.channel_type ||
+    !msg.platform_id
+  ) {
+    throw new Error(`choice_prompt ${msg.id} has invalid required fields`);
+  }
+  const options = content.options as ChoiceInteractionOption[];
+  if (
+    options.length < 1 ||
+    options.length > 20 ||
+    options.some(
+      (option) =>
+        !option ||
+        typeof option.id !== 'string' ||
+        !/^[A-Za-z0-9_-]{4,16}$/.test(option.id) ||
+        typeof option.label !== 'string' ||
+        option.label.length > 100 ||
+        typeof option.selectedLabel !== 'string' ||
+        option.selectedLabel.length > 200 ||
+        typeof option.value !== 'string' ||
+        option.value.length > 2_000,
+    )
+  ) {
+    throw new Error(`choice_prompt ${msg.id} has invalid options`);
+  }
+  if (new Set(options.map((option) => option.id)).size !== options.length) {
+    throw new Error(`choice_prompt ${msg.id} repeats an opaque option id`);
+  }
+  const expiresIn = Number(content.expiresIn);
+  if (!Number.isInteger(expiresIn) || expiresIn < 60 || expiresIn > 2_592_000) {
+    throw new Error(`choice_prompt ${msg.id} has invalid expiry`);
+  }
+  const metadata = content.metadata;
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || JSON.stringify(metadata).length > 8_000) {
+    throw new Error(`choice_prompt ${msg.id} has invalid metadata`);
+  }
+  const userId = originatingChoiceUser(inDb, msg.in_reply_to, msg.channel_type, session);
+  if (!userId) throw new Error(`choice_prompt ${msg.id} is not correlated with a human response`);
+  const messagingGroup = getMessagingGroupByPlatform(msg.channel_type, msg.platform_id);
+  if (!messagingGroup) throw new Error(`choice_prompt ${msg.id} has no originating messaging group`);
+
+  const now = new Date();
+  const inserted = createChoiceInteraction({
+    callback_token: content.callbackToken,
+    interaction_id: content.interactionId,
+    agent_group_id: session.agent_group_id,
+    session_id: session.id,
+    messaging_group_id: messagingGroup.id,
+    user_id: userId,
+    message_out_id: msg.id,
+    platform_message_id: null,
+    channel_type: msg.channel_type,
+    platform_id: msg.platform_id,
+    thread_id: msg.thread_id,
+    title: content.title,
+    question: content.question,
+    options,
+    metadata: metadata as Record<string, unknown>,
+    expires_at: new Date(now.getTime() + expiresIn * 1000).toISOString(),
+    created_at: now.toISOString(),
+  });
+  if (inserted) {
+    log.info('Durable choice interaction created', {
+      callbackToken: content.callbackToken,
+      sessionId: session.id,
+      optionCount: options.length,
+    });
+  } else {
+    const existing = getChoiceInteraction(content.callbackToken);
+    if (!existing || existing.message_out_id !== msg.id) {
+      throw new Error(`choice_prompt ${msg.id} callback token collision`);
+    }
+  }
 }
 
 /**

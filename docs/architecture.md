@@ -529,7 +529,7 @@ Examples include:
 - message/file/card delivery;
 - edit and reaction operations;
 - scheduling and task administration;
-- interactive questions;
+- synchronous interactive questions and durable non-blocking choice prompts;
 - session search;
 - durable agent-to-agent tasks;
 - approved self-modification actions.

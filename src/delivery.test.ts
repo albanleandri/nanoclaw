@@ -78,9 +78,10 @@ vi.mock('./modules/typing/index.js', async () => {
 
 const TEST_DIR = '/tmp/nanoclaw-test-delivery';
 
-import { initTestDb, closeDb, runMigrations, createAgentGroup, createMessagingGroup } from './db/index.js';
+import { initTestDb, closeDb, runMigrations, createAgentGroup, createMessagingGroup, getDb } from './db/index.js';
+import { getChoiceInteraction } from './db/choice-interactions.js';
 import { getDeliveredIds } from './db/session-db.js';
-import { resolveSession, outboundDbPath, openInboundDb } from './session-manager.js';
+import { resolveSession, outboundDbPath, openInboundDb, writeSessionMessage } from './session-manager.js';
 import {
   deliverSessionMessages,
   deliverToSessions,
@@ -178,6 +179,64 @@ afterEach(() => {
   clearDeliveryAdapterForTesting();
   closeDb();
   if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
+});
+
+it('persists a durable choice before delivery and binds it to the originating Telegram user', async () => {
+  seedAgentAndChannel();
+  getDb()
+    .prepare("INSERT INTO users (id, kind, display_name, created_at) VALUES ('telegram:7', 'telegram', NULL, ?)")
+    .run(now());
+  const session = chatSession('ag-1', 'mg-1', 'ignored');
+  writeSessionMessage('ag-1', session.id, {
+    id: 'in-quiz',
+    kind: 'chat-sdk',
+    timestamp: now(),
+    platformId: 'telegram:123',
+    channelType: 'telegram',
+    threadId: null,
+    content: JSON.stringify({ text: 'quiz me', author: { userId: '7', fullName: 'Learner' } }),
+  });
+  const deliver = vi.fn().mockResolvedValue('telegram:123:99');
+  setDeliveryAdapter({ deliver });
+  const inDb = openInboundDb('ag-1', session.id);
+  await deliverMessage(
+    {
+      id: 'out-choice',
+      timestamp: now(),
+      kind: 'chat-sdk',
+      platform_id: 'telegram:123',
+      channel_type: 'telegram',
+      thread_id: null,
+      in_reply_to: 'in-quiz',
+      content: JSON.stringify({
+        type: 'choice_prompt',
+        callbackToken: 'OpaqueToken12',
+        interactionId: 'linux-1',
+        expiresIn: 604800,
+        metadata: { subject: 'linux' },
+        title: 'Linux Quiz',
+        question: 'Pick one',
+        options: [{ id: 'option01', label: 'A', selectedLabel: 'A', value: 'answer_a' }],
+        rows: [[0]],
+        layout: 'auto',
+      }),
+    },
+    session,
+    inDb,
+  );
+  inDb.close();
+
+  expect(deliver).toHaveBeenCalledTimes(1);
+  expect(getChoiceInteraction('OpaqueToken12')).toMatchObject({
+    interaction_id: 'linux-1',
+    agent_group_id: 'ag-1',
+    session_id: session.id,
+    messaging_group_id: 'mg-1',
+    user_id: 'telegram:7',
+    platform_id: 'telegram:123',
+    platform_message_id: 'telegram:123:99',
+    status: 'pending',
+  });
 });
 
 describe('deliverSessionMessages — concurrent invocations', () => {

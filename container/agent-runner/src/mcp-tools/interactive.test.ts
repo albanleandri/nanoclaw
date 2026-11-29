@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { clearCurrentInReplyTo, setCurrentInReplyTo } from '../current-batch.js';
 import { closeSessionDb, getInboundDb, getOutboundDb, initTestSessionDb } from '../db/connection.js';
 import { getUndeliveredMessages } from '../db/messages-out.js';
-import { askUserQuestion, sendCard } from './interactive.js';
+import { askUserQuestion, sendCard, sendChoicePrompt } from './interactive.js';
 
 beforeEach(() => {
   initTestSessionDb();
@@ -57,6 +57,73 @@ describe('interactive MCP tools', () => {
     const out = getUndeliveredMessages();
     expect(out).toHaveLength(1);
     expect(out[0].in_reply_to).toBe('inbound-card');
+  });
+
+  it('ask_user_question preserves explicit vertical rows while remaining blocking', async () => {
+    setCurrentInReplyTo('inbound-layout');
+    await askUserQuestion.handler({
+      title: 'Linux Quiz',
+      question: 'Pick one',
+      options: ['A long answer', 'Another long answer'],
+      layout: 'vertical',
+      timeout: 0.001,
+    });
+
+    const content = JSON.parse(getUndeliveredMessages()[0].content);
+    expect(content.rows).toEqual([[0], [1]]);
+    expect(content.layout).toBe('vertical');
+  });
+
+  it('wraps large flat choice lists at the Telegram row limit', async () => {
+    setCurrentInReplyTo('inbound-many-options');
+    await sendChoicePrompt.handler({
+      title: 'Many choices',
+      question: 'Pick one',
+      options: Array.from({ length: 9 }, (_, index) => `Option ${index + 1}`),
+      layout: 'horizontal',
+    });
+
+    const content = JSON.parse(getUndeliveredMessages()[0].content);
+    expect(content.rows).toEqual([[0, 1, 2, 3, 4, 5, 6, 7], [8]]);
+  });
+
+  it('send_choice_prompt returns immediately with explicit rows and opaque callback ids', async () => {
+    seedInboundCommand('inbound-quiz');
+    setCurrentInReplyTo('inbound-quiz');
+    getInboundDb()
+      .prepare(
+        `INSERT INTO session_routing (id, channel_type, platform_id, thread_id, is_task)
+         VALUES (1, 'telegram', 'telegram:42', NULL, 0)`,
+      )
+      .run();
+
+    const result = await sendChoicePrompt.handler({
+      title: 'Linux Quiz · 1/3',
+      question: 'Which command finds large files?',
+      rows: [[{ label: 'A', value: 'answer_a' }], [{ label: 'B', value: 'answer_b' }]],
+      interaction_id: 'find-large-files',
+      expires_in: 604800,
+      metadata: { subject: 'linux', item_id: 'find-large-files' },
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain('find-large-files');
+    const out = getUndeliveredMessages();
+    expect(out).toHaveLength(1);
+    expect(out[0].in_reply_to).toBe('inbound-quiz');
+    const content = JSON.parse(out[0].content);
+    expect(content.type).toBe('choice_prompt');
+    expect(content.rows).toEqual([[0], [1]]);
+    expect(content.options.map((option: { value: string }) => option.value)).toEqual(['answer_a', 'answer_b']);
+    expect(content.options.every((option: { id: string }) => /^[A-Za-z0-9_-]{8}$/.test(option.id))).toBe(true);
+    expect(content.callbackToken).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(JSON.stringify(content)).not.toContain('ncq:');
+  });
+
+  it('send_choice_prompt refuses calls without a current inbound turn', async () => {
+    const result = await sendChoicePrompt.handler({ title: 'Quiz', question: 'Pick', options: ['A'] });
+    expect(result.isError).toBe(true);
+    expect(getUndeliveredMessages()).toHaveLength(0);
   });
 
   it('send_card accepts validated fields, tables, charts and dividers', async () => {

@@ -620,7 +620,8 @@ Implementation:
 #### send_card
 
 Send a display-only card. It returns immediately and never renders callback
-buttons; use `ask_user_question` for a choice the user answers.
+buttons; use `ask_user_question` for a synchronous choice or
+`send_choice_prompt` for a durable one.
 
 ```typescript
 {
@@ -648,7 +649,9 @@ Send an interactive question and wait for the user's response. This is a **block
   params: {
     title: string,         // short card title, e.g. "Confirm deletion"
     question: string,
-    options: (string | { label: string; selectedLabel?: string; value?: string })[],
+    options?: (string | { label: string; selectedLabel?: string; value?: string })[],
+    rows?: (string | { label: string; selectedLabel?: string; value?: string })[][],
+    layout?: 'auto' | 'horizontal' | 'vertical',
     timeout?: number,      // seconds (default: 300)
   }
 }
@@ -663,6 +666,34 @@ Implementation:
 5. If timeout expires, return a timeout error as the tool result
 
 The agent's execution is paused at this tool call. The provider's query keeps running (Claude holds the tool call open). The agent-runner polls for the response in a separate loop.
+
+#### send_choice_prompt
+
+Send a durable choice keyboard and return immediately. This is the path for
+self-paced quizzes and other answers that may arrive after the current model
+turn or a host/container restart.
+
+```typescript
+{
+  name: 'send_choice_prompt',
+  params: {
+    title: string,
+    question: string,
+    options?: Choice[],
+    rows?: Choice[][],
+    layout?: 'auto' | 'horizontal' | 'vertical',
+    interaction_id?: string,
+    expires_in?: number, // seconds; default seven days
+    metadata?: Record<string, unknown>,
+  }
+}
+```
+
+The runner generates a short callback token and opaque option IDs, then writes
+a `choice_prompt` outbound row. The host persists values and ownership in
+`choice_interactions` before channel delivery. A valid one-shot callback
+writes a stable inbound `choice_response` event and wakes the originating
+session. Claimed-but-not-enqueued answers are reconciled after restart.
 
 #### edit_message
 

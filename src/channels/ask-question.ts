@@ -43,5 +43,8 @@ export interface AskQuestionPayload {
   title: string;
   question: string;
   options: NormalizedOption[];
+  /** Option indexes grouped into explicit keyboard rows. */
+  rows?: number[][];
+  layout?: 'auto' | 'horizontal' | 'vertical';
   multiple?: boolean;
 }

@@ -260,6 +260,38 @@ export interface PendingQuestion {
   created_at: string;
 }
 
+export interface ChoiceInteractionOption {
+  id: string;
+  label: string;
+  selectedLabel: string;
+  value: string;
+}
+
+export interface ChoiceInteraction {
+  callback_token: string;
+  interaction_id: string;
+  agent_group_id: string;
+  session_id: string;
+  messaging_group_id: string;
+  user_id: string;
+  message_out_id: string;
+  platform_message_id: string | null;
+  channel_type: string;
+  platform_id: string;
+  thread_id: string | null;
+  title: string;
+  question: string;
+  options: ChoiceInteractionOption[];
+  metadata: Record<string, unknown>;
+  status: 'pending' | 'answered' | 'expired';
+  expires_at: string;
+  created_at: string;
+  answered_at: string | null;
+  answered_option_id: string | null;
+  resolved_at: string | null;
+  event_enqueued_at: string | null;
+}
+
 // ── Pending approvals (central DB) ──
 
 export interface PendingApproval {

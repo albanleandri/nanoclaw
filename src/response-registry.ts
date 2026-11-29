@@ -19,6 +19,7 @@ export interface ResponsePayload {
   channelType: string;
   platformId: string;
   threadId: string | null;
+  messageId?: string | null;
 }
 
 export type ResponseHandler = (payload: ResponsePayload) => Promise<boolean>;

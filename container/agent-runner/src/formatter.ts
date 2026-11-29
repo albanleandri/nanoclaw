@@ -221,6 +221,7 @@ function formatChatMessages(messages: MessageInRow[]): string {
 
 function formatSingleChat(msg: MessageInRow): string {
   const content = parseContent(msg.content);
+  if (content.type === 'choice_response') return formatChoiceResponse(content, msg);
   const sender = content.sender || content.author?.fullName || content.author?.userName || 'Unknown';
   const time = formatLocalTime(msg.timestamp, TIMEZONE);
   const text = content.text || '';
@@ -232,6 +233,17 @@ function formatSingleChat(msg: MessageInRow): string {
   const fromAttr = originAttr(msg);
 
   return `<message${idAttr}${fromAttr} sender="${escapeXml(sender)}" time="${escapeXml(time)}"${replyAttr}>${replyPrefix}${escapeXml(text)}${attachmentsSuffix}</message>`;
+}
+
+function formatChoiceResponse(content: any, msg: MessageInRow): string {
+  // eslint-disable-line @typescript-eslint/no-explicit-any
+  const interactionId = typeof content.interaction_id === 'string' ? content.interaction_id : '';
+  const value = typeof content.value === 'string' ? content.value : '';
+  const label = typeof content.label === 'string' ? content.label : '';
+  const answeredAt = typeof content.answered_at === 'string' ? content.answered_at : msg.timestamp;
+  const metadata = content.metadata && typeof content.metadata === 'object' ? content.metadata : {};
+  const fromAttr = originAttr(msg);
+  return `<choice_response${fromAttr} interaction_id="${escapeXml(interactionId)}" value="${escapeXml(value)}" label="${escapeXml(label)}" answered_at="${escapeXml(answeredAt)}"><metadata>${escapeXml(JSON.stringify(metadata))}</metadata></choice_response>`;
 }
 
 /**

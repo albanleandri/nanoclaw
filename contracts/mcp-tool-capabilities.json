@@ -85,6 +85,10 @@
   },
   {
     "capabilityId": "nanoclaw.send-message",
+    "toolName": "send_choice_prompt"
+  },
+  {
+    "capabilityId": "nanoclaw.send-message",
     "toolName": "send_file"
   },
   {

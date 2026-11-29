@@ -78,6 +78,7 @@ import { assertNoLiveCliServer, startCliServer, stopCliServer } from './cli/sock
 
 import type { ChannelAdapter, ChannelSetup } from './channels/adapter.js';
 import { initChannelAdapters, teardownChannelAdapters } from './channels/channel-registry.js';
+import { reconcileDurableChoiceResponses } from './modules/interactive/index.js';
 
 async function main(): Promise<void> {
   hardenProjectSecretFiles(process.cwd());
@@ -129,6 +130,10 @@ async function main(): Promise<void> {
   // 2. Container runtime
   ensureContainerRuntimeRunning();
   cleanupOrphans();
+  const choiceRecovery = reconcileDurableChoiceResponses();
+  if (choiceRecovery.enqueued > 0 || choiceRecovery.expired > 0 || choiceRecovery.pruned > 0) {
+    log.info('Reconciled durable choice interactions', choiceRecovery);
+  }
 
   // Keep the host OAuth credential refreshed and reconciled into OneCLI.
   // This is runtime infrastructure; it must not depend on launching Claude CLI.
@@ -171,17 +176,15 @@ async function main(): Promise<void> {
           isGroup,
         });
       },
-      onAction(questionId, selectedOption, userId) {
+      onAction(questionId, selectedOption, userId, context) {
         dispatchResponse({
           questionId,
           value: selectedOption,
           userId,
           channelType: adapter.channelType,
-          // platformId/threadId aren't surfaced by the current onAction
-          // signature — registered handlers look them up from the
-          // pending_question / pending_approval row.
-          platformId: '',
-          threadId: null,
+          platformId: context?.platformId ?? '',
+          threadId: context?.threadId ?? null,
+          messageId: context?.messageId ?? null,
         }).catch((err) => {
           log.error('Failed to handle question response', { questionId, err });
         });

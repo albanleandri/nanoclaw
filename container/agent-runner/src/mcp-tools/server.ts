@@ -31,6 +31,11 @@ const CANONICAL_CAPABILITIES: Record<string, NonNullable<McpToolDefinition['audi
     capabilityVersion: 1,
     sensitiveFields: ['question', 'options'],
   },
+  send_choice_prompt: {
+    capabilityId: 'nanoclaw.send-message',
+    capabilityVersion: 1,
+    sensitiveFields: ['question', 'options', 'rows', 'metadata'],
+  },
   send_card: { capabilityId: 'nanoclaw.send-message', capabilityVersion: 1, sensitiveFields: ['card'] },
   schedule_task: {
     capabilityId: 'nanoclaw.schedule-task',
