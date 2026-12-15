@@ -5,6 +5,7 @@ import { getUndeliveredMessages } from './db/messages-out.js';
 import { getPendingMessages } from './db/messages-in.js';
 import { getContinuation, setContinuation } from './db/session-state.js';
 import { MockProvider } from './providers/mock.js';
+import { OpenCodeProvider, toOpenCodeContinuationInvalidError } from './providers/opencode.js';
 import { runPollLoop } from './poll-loop.js';
 
 beforeEach(() => {
@@ -351,7 +352,10 @@ describe('poll loop integration', () => {
   it('does not deliver internal-only message blocks', async () => {
     insertMessage('m1', { sender: 'Alice', text: 'hi' }, { platformId: 'chan-1', channelType: 'discord' });
 
-    const provider = new MockProvider({}, () => '<message to="discord-test"><internal>delivered elsewhere</internal></message>');
+    const provider = new MockProvider(
+      {},
+      () => '<message to="discord-test"><internal>delivered elsewhere</internal></message>',
+    );
     const controller = new AbortController();
     const loopPromise = runPollLoopWithTimeout(provider, controller.signal, 500);
 
@@ -466,6 +470,27 @@ describe('poll loop — stale session recovery', () => {
 
     await loopPromise.catch(() => {});
   });
+
+  it('clears a persisted OpenCode continuation after a terminal accepted-prompt error', async () => {
+    setContinuation('mock', 'opencode-session-with-unanswered-turn');
+    insertMessage(
+      'm-opencode',
+      { sender: 'Alice', text: 'new message' },
+      { platformId: 'chan-1', channelType: 'discord' },
+    );
+
+    const provider = new FailedOpenCodeTurnProvider();
+    const controller = new AbortController();
+    const loopPromise = runPollLoopWithTimeout(provider as unknown as MockProvider, controller.signal, 2000);
+
+    await waitFor(() => getUndeliveredMessages().length > 0, 2000);
+    controller.abort();
+
+    expect(getContinuation('mock')).toBeUndefined();
+    expect(JSON.parse(getUndeliveredMessages()[0].content).text).toContain('Unauthorized');
+
+    await loopPromise.catch(() => {});
+  });
 });
 
 describe('poll loop — /clear command', () => {
@@ -551,6 +576,28 @@ class InvalidSessionProvider {
       events: (async function* () {
         yield { type: 'init' as const, continuation: 'doomed-session' };
         throw new Error('session not found');
+      })(),
+    };
+  }
+}
+
+/** Mirrors OpenCode after prompt acceptance followed by a terminal API error. */
+class FailedOpenCodeTurnProvider {
+  readonly supportsNativeSlashCommands = false;
+  private readonly classifier = new OpenCodeProvider();
+
+  isSessionInvalid(err: unknown): boolean {
+    return this.classifier.isSessionInvalid(err);
+  }
+
+  query(_input: { prompt: string; cwd: string }) {
+    return {
+      push() {},
+      end() {},
+      abort() {},
+      events: (async function* () {
+        yield { type: 'init' as const, continuation: 'opencode-session-with-unanswered-turn' };
+        throw toOpenCodeContinuationInvalidError(new Error('Unauthorized: API keys must use /v1/chat/completions'));
       })(),
     };
   }

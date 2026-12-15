@@ -31,6 +31,12 @@ Provider modules with provider-specific dependencies must defer importing those 
 
 The live compatibility check uses `POST /chat/completions` beneath that base URL. Keep OpenCode model names in `provider/model` form (`proton-lumo/lumo-max` or `proton-lumo/lumo-lite`); the upstream request carries the bare model name. Set the group effort to `max` for the Lumo Max model when you want its maximum reasoning mode.
 
+If an OpenCode turn fails after the server accepts its prompt, NanoClaw clears
+the persisted continuation before the next turn. OpenCode records an accepted
+user prompt before the provider response is known; resuming that failed session
+would otherwise let a later message revive the unanswered prompt and receive a
+stale answer.
+
 The runtime/model split is currently additive. Spawn still uses the compatibility provider fields, while the host resolves an `EffectiveRuntimeSelection` in shadow and verifies model, effort, profile, and state-key parity. Explicit runtime IDs are not yet persisted.
 
 ## Operator commands

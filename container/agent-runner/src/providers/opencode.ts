@@ -29,6 +29,27 @@ const SESSION_STATUS_RETRY_ERROR_AFTER = 3;
 const STALE_SESSION_RE =
   /no conversation found|ENOENT.*\.jsonl|session.*not found|NotFoundError|connection reset|ECONNRESET|404|event timeout/i;
 
+/**
+ * Marks an OpenCode failure after a prompt may already have been persisted.
+ *
+ * Reusing that continuation is unsafe even when the underlying API error is
+ * otherwise transient: OpenCode keeps the unanswered user turn in its session
+ * history, so a later message can make the model answer the stale turn first.
+ * The poll loop asks `isSessionInvalid()` about thrown errors and clears the
+ * durable continuation when it sees this marker.
+ */
+export class OpenCodeContinuationInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OpenCodeContinuationInvalidError';
+  }
+}
+
+export function toOpenCodeContinuationInvalidError(err: unknown): OpenCodeContinuationInvalidError {
+  if (err instanceof OpenCodeContinuationInvalidError) return err;
+  return new OpenCodeContinuationInvalidError(err instanceof Error ? err.message : String(err));
+}
+
 function killProcessTree(proc: ChildProcess): void {
   if (!proc.pid) return;
   try {
@@ -829,6 +850,7 @@ export class OpenCodeProvider implements AgentProvider {
   }
 
   isSessionInvalid(err: unknown): boolean {
+    if (err instanceof OpenCodeContinuationInvalidError) return true;
     const msg = err instanceof Error ? err.message : String(err);
     return STALE_SESSION_RE.test(msg);
   }
@@ -916,7 +938,7 @@ export class OpenCodeProvider implements AgentProvider {
         });
         if (promptRes.error) {
           self.activeSessionId = undefined;
-          throw new Error(`OpenCode promptAsync: ${JSON.stringify(promptRes.error)}`);
+          throw new OpenCodeContinuationInvalidError(`OpenCode promptAsync: ${JSON.stringify(promptRes.error)}`);
         }
 
         const partTextByMessageId = new Map<string, string>();
@@ -1029,6 +1051,14 @@ export class OpenCodeProvider implements AgentProvider {
                 break;
             }
           }
+        } catch (err) {
+          // Once promptAsync succeeds, OpenCode may have committed the user
+          // turn before any later stream/session/tool failure reaches us. A
+          // retry against the same continuation would expose that unanswered
+          // turn to the next user message (the stale-answer bug). Abandon the
+          // continuation for every terminal failure after acceptance.
+          self.activeSessionId = undefined;
+          throw toOpenCodeContinuationInvalidError(err);
         } finally {
           clearInterval(timeoutCheck);
         }

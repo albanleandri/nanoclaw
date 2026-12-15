@@ -7,7 +7,15 @@ const manifestPath = path.join(import.meta.dir, '..', '..', '..', 'cli-tools.jso
 
 describe('OpenCode CLI installation', () => {
   it('pins the OpenCode CLI to the SDK-compatible version', () => {
-    const tools = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{ name: string; version: string }>;
-    expect(tools).toContainEqual({ name: 'opencode-ai', version: '1.4.17' });
+    const tools = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Array<{
+      name: string;
+      version: string;
+      onlyBuilt?: boolean;
+    }>;
+    expect(tools.find((tool) => tool.name === 'opencode-ai')).toEqual({
+      name: 'opencode-ai',
+      version: '1.19.6',
+      onlyBuilt: true,
+    });
   });
 });
