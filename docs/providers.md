@@ -13,17 +13,17 @@ Claude remains the default. Codex remains a native app-server provider. OpenCode
 
 ## OpenCode with Proton Lumo
 
-This checkout includes the OpenCode provider and pins both the SDK and CLI to `1.4.17`. Configure Proton Lumo on the host with non-secret values only:
+This checkout includes the OpenCode provider and pins both the SDK and CLI to `1.19.6`. Configure Proton Lumo on the host with non-secret values only:
 
 ```env
 OPENCODE_PROVIDER=proton-lumo
 OPENCODE_PROVIDER_NPM=@ai-sdk/openai-compatible
 OPENCODE_MODEL=proton-lumo/lumo-max
 OPENCODE_SMALL_MODEL=proton-lumo/lumo-lite
-ANTHROPIC_BASE_URL=https://lumo.proton.me/api/ai/v1
+ANTHROPIC_BASE_URL=https://lumo-api.proton.me/v1
 ```
 
-Store the Lumo key in OneCLI as an `Authorization` header using `Bearer {value}`, scoped to host `lumo.proton.me` and path `/api/ai/v1/*`. Do not place the key in `.env`; OneCLI injects it at the outbound proxy. Select `opencode` in the group's DB-backed container configuration and set its assistant name separately, for example `Pinova Lumo`.
+Store the Lumo key in OneCLI as an `Authorization` header using `Bearer {value}`, scoped to host `lumo-api.proton.me` and path `/v1/*`. Do not place the key in `.env`; OneCLI injects it at the outbound proxy. Select `opencode` in the group's DB-backed container configuration and set its assistant name separately, for example `Pinova Lumo`.
 
 For the dedicated Telegram identity, set `TELEGRAM_LUMO_BOT_TOKEN` in the ignored host `.env`. The host registers it as channel type `telegram_lumo`; create a messaging group with that channel type and wire it only to the Lumo-backed agent group. Dedicated `telegram_*` bot channel types retain separate routing while normalizing human identities to the canonical `telegram:<user-id>` namespace, so an existing owner/admin/member remains the same person on every bot.
 

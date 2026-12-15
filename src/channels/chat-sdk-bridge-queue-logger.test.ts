@@ -114,12 +114,15 @@ describe('Chat SDK queue loss logging', () => {
     const bridge = createChatSdkBridge({ adapter, supportsThreads: true, concurrency: 'queue' });
     const { host, seen, firstStarted, release } = holdingHost();
     await bridge.setup(host);
-    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.useFakeTimers();
 
     const first = chat().processMessage(adapter, threadId, queuedMessage('m1', threadId, 'first secret'));
     await firstStarted;
     await chat().processMessage(adapter, threadId, queuedMessage('m2', threadId, 'second secret'));
-    vi.setSystemTime(Date.now() + 90_001);
+    // Chat SDK 4.47 renews the held queue lock every 10 seconds and refuses
+    // to drain after ownership lapses. Advance the heartbeat timers as well
+    // as the clock so the queued entry expires under a still-owned lock.
+    await vi.advanceTimersByTimeAsync(90_001);
     release();
     await first;
 

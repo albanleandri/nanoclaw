@@ -32,7 +32,7 @@ describe('opencode provider container config', () => {
         OPENCODE_PROVIDER: 'proton-lumo',
         OPENCODE_PROVIDER_NPM: '@ai-sdk/openai-compatible',
         OPENCODE_MODEL: 'proton-lumo/lumo-max',
-        ANTHROPIC_BASE_URL: 'https://lumo.proton.me/api/ai/v1',
+        ANTHROPIC_BASE_URL: 'https://lumo-api.proton.me/v1',
       },
     });
     const mountRoot = path.join(sessionDir, 'opencode-xdg');
@@ -46,7 +46,7 @@ describe('opencode provider container config', () => {
       OPENCODE_PROVIDER: 'proton-lumo',
       OPENCODE_PROVIDER_NPM: '@ai-sdk/openai-compatible',
       OPENCODE_MODEL: 'proton-lumo/lumo-max',
-      ANTHROPIC_BASE_URL: 'https://lumo.proton.me/api/ai/v1',
+      ANTHROPIC_BASE_URL: 'https://lumo-api.proton.me/v1',
     });
     for (const child of ['', 'data', 'state', 'config', 'cache']) {
       const target = path.join(mountRoot, child);

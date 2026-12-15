@@ -3,11 +3,10 @@ import { existsSync } from 'fs';
 import { pathToFileURL } from 'url';
 
 import type { FilePartInput, OpencodeClient } from '@opencode-ai/sdk';
-// The root `@opencode-ai/sdk` client (pinned ^1.4.3, resolves 1.4.11 on this
-// branch) has no `.question` surface at all — reply/reject/list for the
-// interactive `question` tool only exist on the `/v2` subpath client (present
-// in both 1.4.11 and 1.4.17; verified via `npm pack` .d.ts). Import it
-// separately so the session/event client above is untouched.
+// The root `@opencode-ai/sdk` client has no `.question` surface at all —
+// reply/reject/list for the interactive `question` tool only exist on the
+// `/v2` subpath client. Import it separately so the session/event client above
+// is untouched.
 
 import { registerProvider } from './provider-registry.js';
 import type { AgentProvider, AgentQuery, ProviderEvent, ProviderOptions, QueryInput } from './types.js';

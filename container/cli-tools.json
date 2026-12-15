@@ -3,5 +3,5 @@
   { "name": "agent-browser", "version": "0.27.1", "onlyBuilt": true },
   { "name": "@anthropic-ai/claude-code", "version": "2.1.285", "onlyBuilt": true },
   { "name": "@openai/codex", "version": "0.160.0" },
-  { "name": "opencode-ai", "version": "1.4.17" }
+  { "name": "opencode-ai", "version": "1.19.6", "onlyBuilt": true }
 ]

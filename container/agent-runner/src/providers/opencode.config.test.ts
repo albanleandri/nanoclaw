@@ -61,11 +61,11 @@ describe('buildOpenCodeConfig provider transport', () => {
     process.env.OPENCODE_PROVIDER = 'proton-lumo';
     process.env.OPENCODE_PROVIDER_NPM = '@ai-sdk/openai-compatible';
     process.env.OPENCODE_MODEL = 'proton-lumo/lumo-max';
-    process.env.ANTHROPIC_BASE_URL = 'https://lumo.proton.me/api/ai/v1';
+    process.env.ANTHROPIC_BASE_URL = 'https://lumo-api.proton.me/v1';
     const config = buildOpenCodeConfig({ effort: 'max' });
     const entry = (config.provider as Record<string, Record<string, unknown>>)['proton-lumo'];
     expect(entry.npm).toBe('@ai-sdk/openai-compatible');
-    expect(entry.options).toEqual({ apiKey: 'placeholder', baseURL: 'https://lumo.proton.me/api/ai/v1' });
+    expect(entry.options).toEqual({ apiKey: 'placeholder', baseURL: 'https://lumo-api.proton.me/v1' });
     expect((entry.models as Record<string, Record<string, unknown>>)['lumo-max'].options).toEqual({
       reasoningEffort: 'max',
     });

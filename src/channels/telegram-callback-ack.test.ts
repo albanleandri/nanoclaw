@@ -24,7 +24,13 @@ class CallbackTestAdapter extends TelegramAdapter {
 
 describe('Telegram callback acknowledgement', () => {
   it('acknowledges the callback without waiting for action processing', () => {
-    const adapter = new CallbackTestAdapter({ botToken: 'test-token', mode: 'webhook' });
+    const adapter = new CallbackTestAdapter({
+      botToken: 'test-token',
+      mode: 'webhook',
+      // This unit test calls the callback handler directly; no webhook request
+      // crosses a trust boundary here.
+      allowUnverifiedWebhooks: true,
+    });
     const neverSettles = new Promise<void>(() => {});
     const processAction = vi.fn(() => neverSettles);
     adapter.attachChat({ processAction } as Pick<ChatInstance, 'processAction'>);
