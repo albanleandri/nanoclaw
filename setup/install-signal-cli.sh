@@ -12,7 +12,11 @@
 
 set -euo pipefail
 
-VERSION="0.14.3"
+# Keep >= 0.14.5: 0.14.3/0.14.4.1 crash on every incoming sealed-sender
+# envelope ("getServerGuid(...) must not be null", AsamK/signal-cli#2059,
+# #2070) after a June 2026 Signal server change, so nothing is ever received
+# and new groups never sync to the linked device.
+VERSION="0.14.11"
 INSTALL_DIR="${HOME}/.local/bin"
 
 emit_status() {

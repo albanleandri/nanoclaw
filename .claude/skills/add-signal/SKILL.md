@@ -260,8 +260,8 @@ Otherwise, run `/init-first-agent` to create an agent and wire it to your Signal
 - **terminology**: Signal has "chats" (1:1 DMs) and "groups"
 - **supports-threads**: no
 - **platform-id-format**:
-  - DM: `signal:{UUID}` — sender's Signal UUID (ACI), **not** their phone number
-  - Group: `signal:{base64GroupId}` — base64-encoded GroupV2 ID
+  - DM: raw phone number or UUID emitted by `signal-cli`
+  - Group: `group:{base64GroupId}` — base64-encoded GroupV2 ID
 - **how-to-find-id**: Send a message to the bot, then query `messaging_groups` as shown above
 - **typical-use**: Personal assistant via Signal DMs or small group chats
 - **default-isolation**: One agent per Signal account. Multiple chats with the same operator can share an agent group; groups with other people should typically use `isolated` session mode
@@ -274,8 +274,9 @@ Otherwise, run `/init-first-agent` to create an agent and wire it to your Signal
 - Echo suppression — outbound messages matched on `(platformId, text)` within a 10 s TTL to avoid syncMessage loops
 - Note to Self — messages you send to your own account from another device route to the agent as inbound with `isFromMe: true`
 - Voice attachments — detected but not transcribed by default; the agent receives `[Voice Message]` placeholder text. Run `/add-voice-transcription` for local transcription via parakeet-mlx
+- Outbound file attachments — materialized to a temporary host file for the Signal RPC and removed after the attempt
 
-Not supported yet: outbound file attachments (logged and dropped), edit/delete messages, reactions.
+Not supported yet: edit/delete messages and reactions.
 
 ## Troubleshooting
 
@@ -304,7 +305,7 @@ Signal responses show `platformMsgId=undefined` in the main log. This means the 
 
 ### Lost connection mid-session
 
-If you see `Signal channel lost TCP connection to signal-cli daemon` in the logs, the daemon dropped the connection. Restart the service to re-establish.
+If you see `Signal channel lost TCP connection to signal-cli daemon` in the logs, the daemon dropped the connection. Delivery throws into NanoClaw's bounded retry path; restart the service to re-establish the adapter before the attempts are exhausted.
 
 ### Messages dropped with `not_member`
 

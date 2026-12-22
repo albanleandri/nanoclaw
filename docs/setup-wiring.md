@@ -27,9 +27,9 @@ Last updated: 2026-04-09
 ### Channel Registry
 
 - `src/index.ts` imports `./channels/index.js` (the barrel)
-- This fork ships the Telegram adapter and Chat SDK bridge. Additional
-  adapters are installed by channel skills and self-register through the
-  barrel.
+- This fork ships the Telegram and Signal adapters plus the Chat SDK bridge.
+  Additional adapters are installed by channel skills and self-register
+  through the barrel.
 
 ### Setup Registration (partially)
 
@@ -102,7 +102,7 @@ Channel adapter → routeInbound() → resolve messaging_group → resolve agent
 | File                                          | Purpose                                                                                   |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `src/index.ts`                                | Entry point, imports channel barrel                                                       |
-| `src/channels/index.ts`                       | Channel barrel — Telegram plus registry/Chat SDK bridge in this fork; skills add adapters |
+| `src/channels/index.ts`                       | Channel barrel — Telegram, Signal, and CLI registrations; skills add adapters             |
 | `src/router.ts`                               | Inbound routing, auto-creates messaging groups                                            |
 | `src/session-manager.ts`                      | Creates inbound.db + outbound.db per session                                              |
 | `src/delivery.ts`                             | Polls outbound.db, delivers, handles system actions                                       |

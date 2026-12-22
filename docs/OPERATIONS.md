@@ -31,6 +31,49 @@ pnpm run setup:step -- environment
 pnpm run setup:step -- timezone -- --tz <your-timezone>
 ```
 
+### Signal foundation and outbound-only destinations
+
+Install the adapter and the host-local `signal-cli` binary independently of
+account linking:
+
+```bash
+bash setup/add-signal.sh
+bash setup/install-signal-cli.sh
+```
+
+Account linking is an interactive, private step. Run it only with the account
+owner present; it emits a QR link and the linked account identifier:
+
+```bash
+pnpm exec tsx setup/index.ts --step signal-auth
+```
+
+For a send-only chat, create a `messaging_groups` row and grant it through
+`ncl destinations add`; do **not** create a `messaging_group_agents` wiring.
+Without a wiring, inbound messages never wake an agent. The Signal daemon still
+receives account events at the transport layer. Set `denied_at` on the
+messaging-group row if mentions should also stay silent instead of offering a
+future channel-registration approval.
+
+Signal group platform IDs use `group:<base64GroupId>`; DMs use the raw phone
+number or UUID emitted by `signal-cli`. Scheduled task sessions must call
+`send_message` with the destination's explicit local name.
+
+`setup/install-signal-cli.sh` pins signal-cli 0.14.11. Do not go below 0.14.5:
+older builds connect but fail to decrypt every incoming envelope
+(`getServerGuid(...) must not be null`), so new groups never sync and sends to
+them fail.
+
+With `SIGNAL_MANAGE_DAEMON=true` (default), the host owns the `signal-cli
+daemon` process and records its PID in `data/signal-cli.pid`. Shutdown sends
+SIGTERM and escalates to SIGKILL after 5 s, because the unit's
+`KillMode=process` means systemd never signals the daemon itself. On start,
+a daemon still recorded in the PID file (left by a crash) is stopped first,
+but only if its command line is still `signal-cli … daemon`. If the log says
+the port is already in use before spawning, an unrecorded daemon holds the
+account: stop the service, kill the `pgrep -x signal-cli` PIDs, then start
+it.
+
 ## Service
 
 ```bash

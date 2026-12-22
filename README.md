@@ -29,7 +29,7 @@ cd nanoclaw-v2
 bash nanoclaw.sh
 ```
 
-`nanoclaw.sh` walks you from a fresh machine to a named agent you can message. It installs Node, pnpm, and Docker if missing, registers the initial Claude credential with OneCLI, builds the agent container, and pairs your first channel (Telegram, Discord, WhatsApp, or a local CLI). If a step fails, Claude Code is invoked automatically to diagnose and resume from where it broke.
+`nanoclaw.sh` walks you from a fresh machine to a named agent you can message. It installs Node, pnpm, and Docker if missing, registers the initial Claude credential with OneCLI, builds the agent container, and pairs your first channel (Telegram, Signal, Discord, WhatsApp, or a local CLI). If a step fails, Claude Code is invoked automatically to diagnose and resume from where it broke.
 
 ## Philosophy
 
@@ -52,7 +52,7 @@ external services, so least privilege still matters.
 
 ## What It Supports
 
-- **Multi-channel messaging** — channel adapters are installed on demand with `/add-<channel>` skills. Telegram support is present in this tree; other adapters such as Discord, Slack, WhatsApp, GitHub, Linear, Matrix, Google Chat, Webex, WeChat, Microsoft Teams, iMessage, and email belong to channel skills or forks.
+- **Multi-channel messaging** — channel adapters are installed on demand with `/add-<channel>` skills. Telegram and Signal support are present in this tree; other adapters such as Discord, Slack, WhatsApp, GitHub, Linear, Matrix, Google Chat, Webex, WeChat, Microsoft Teams, iMessage, and email belong to channel skills or forks.
 - **Flexible isolation** — connect each channel to its own agent for full privacy, share one agent across many channels for unified memory with separate conversations, or fold multiple channels into a single shared session so one conversation spans many surfaces. Pick per channel via `/manage-channels`. See [docs/isolation-model.md](docs/isolation-model.md).
 - **Per-agent workspace** — each agent group has a durable workspace, while effective provider-native docs (`CLAUDE.md` for Claude, `AGENTS.md` for Codex) are composed per session from that group's selected skills/resources and compiled capabilities. The host keeps a group-level `container.json` snapshot and mounts an effective per-session `container.runtime.json`, including the neutral `agentProfile`, into the container. Nothing crosses the boundary unless you wire it to.
 - **Single-writer neutral memory** — enabled OKF memory designates one writer session, mounts the same private tree read-only into every other session, and delivers bounded runner-rendered context at each provider's safe lifecycle boundary; isolated validation, fence/status/writer inspection, and an approval-gated resumable migration/rollback workflow are available through `ncl memory`.
@@ -86,6 +86,7 @@ This fork stays close to upstream NanoClaw's host/container/session-DB architect
 - **Approval-gated manifested skills** — the effective built-in/custom skill directory is hashed deterministically; changed or unapproved manifested content is not activated, and its required capabilities are compiled before spawn.
 - **Shared resources across providers** — shared mounts and resources are resolved once and exposed through provider-specific docs and runtime config.
 - **Built-in Telegram adapters and bot-pool routing** — Telegram is included here, with pairing support, Markdown sanitization, dedicated Claude/Codex/Lumo bot identities, canonical human identity across those bots, and optional pool routing via explicit `bot_index`.
+- **Built-in Signal adapter** — Signal is included through a host-local `signal-cli` TCP daemon, with linked-device setup, group delivery, formatting, attachments, and retry-visible delivery failures.
 - **Private skills submodule** — fork-specific skills can live in `container/skills/custom` as a private submodule while the public tree stays generic.
 - **Durable job/action framework** — host-side long-running jobs can persist progress, expose delivery actions, and report failures through the normal messaging path.
 - **Deterministic scheduled long work** — group-scoped `ncl jobs start` lets a pre-task gate launch a deduplicated durable host job without depending on a model to perform an expensive mandatory step.
@@ -131,14 +132,6 @@ The codebase is small enough that Claude can safely modify it.
 If you want to add a new channel or optional agent provider, prefer a skill. New channel adapters land on the `channels` branch; optional providers land on `providers`. Users install them in their own fork with `/add-<name>` skills, which copy the relevant module(s) into the standard paths, wire the registration, and pin dependencies.
 
 This keeps the base system lean, and every fork stays focused — users get the channels and optional providers they asked for and nothing else.
-
-### RFS (Request for Skills)
-
-Skills we'd like to see:
-
-**Communication Channels**
-
-- `/add-signal` — Add Signal as a channel
 
 ## Requirements
 

@@ -112,10 +112,33 @@ export interface ConversationInfo {
   isGroup: boolean;
 }
 
+/** Wiring defaults declared by an adapter for DM and group contexts. */
+export interface ChannelContextDefaults {
+  engageMode: 'pattern' | 'mention' | 'mention-sticky';
+  engagePattern?: string;
+  threads: boolean;
+  sessionMode?: 'shared' | 'per-thread';
+  unknownSenderPolicy: 'strict' | 'request_approval' | 'decline_notify' | 'public';
+}
+
+/**
+ * Static channel metadata used by setup/registration surfaces. Older host
+ * paths may ignore it; keeping it on the adapter contract lets skill-installed
+ * channel modules declare safe defaults without owning routing policy.
+ */
+export interface ChannelDefaults {
+  dm: ChannelContextDefaults;
+  group: ChannelContextDefaults;
+  mentions: 'platform' | 'dm-only' | 'never';
+}
+
 /** The v2 channel adapter contract. */
 export interface ChannelAdapter {
   name: string;
   channelType: string;
+
+  /** Optional setup-time defaults declared by this channel implementation. */
+  defaults?: ChannelDefaults;
 
   /** Whether this adapter can render callback buttons and return action events. */
   supportsCallbackButtons?: boolean;
@@ -180,6 +203,7 @@ export type ChannelAdapterFactory = () => ChannelAdapter | Promise<ChannelAdapte
 /** Registration entry for a channel adapter. */
 export interface ChannelRegistration {
   factory: ChannelAdapterFactory;
+  defaults?: ChannelDefaults;
   containerConfig?: {
     mounts?: Array<{ hostPath: string; containerPath: string; readonly: boolean }>;
     env?: Record<string, string>;

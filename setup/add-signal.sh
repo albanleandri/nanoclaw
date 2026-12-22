@@ -4,8 +4,8 @@
 # Non-interactive — the operator-facing "install signal-cli" + QR scan
 # live in setup/channels/signal.ts. This script only:
 #
-#   1. Fetches src/channels/signal.ts + signal.test.ts from the channels
-#      branch.
+#   1. Fetches the Signal adapter and its unit/registration tests from the
+#      channels branch.
 #   2. Appends the self-registration import to src/channels/index.ts.
 #   3. Installs qrcode (for setup-flow QR rendering — adapter itself has
 #      no npm deps).
@@ -46,6 +46,8 @@ log() { echo "[add-signal] $*" >&2; }
 
 need_install() {
   [ ! -f src/channels/signal.ts ] && return 0
+  [ ! -f src/channels/signal.test.ts ] && return 0
+  [ ! -f src/channels/signal-registration.test.ts ] && return 0
   ! grep -q "^import './signal.js';" src/channels/index.ts 2>/dev/null && return 0
   return 1
 }
@@ -62,7 +64,8 @@ if need_install; then
   log "Copying adapter files from ${CHANNELS_BRANCH}…"
   for f in \
     src/channels/signal.ts \
-    src/channels/signal.test.ts
+    src/channels/signal.test.ts \
+    src/channels/signal-registration.test.ts
   do
     git show "${CHANNELS_BRANCH}:$f" > "$f" || {
       emit_status failed "git show ${CHANNELS_BRANCH}:$f failed"
