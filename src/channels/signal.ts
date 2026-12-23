@@ -53,14 +53,17 @@ function isProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (err) {
-    // EPERM: the PID exists but belongs to someone else — never ours.
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EPERM') return true; // Exists, but belongs to someone else — never ours.
+    if (code === 'ESRCH') return false;
+    throw err;
   }
 }
 
 function processCommand(pid: number): string {
   try {
     return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf-8' }).trim();
+    // eslint-disable-next-line no-catch-all/no-catch-all -- any inspection failure must fail safe and prevent killing the PID
   } catch {
     return '';
   }
@@ -85,6 +88,7 @@ async function reapStaleDaemon(pidFile: string): Promise<void> {
   let raw: string;
   try {
     raw = readFileSync(pidFile, 'utf-8');
+    // eslint-disable-next-line no-catch-all/no-catch-all -- unreadable PID state must fail safe and skip process termination
   } catch {
     return; // No PID file: nothing recorded, nothing to reap.
   }
@@ -127,6 +131,7 @@ function spawnSignalDaemon(
   if (child.pid) {
     try {
       writeFileSync(pidFile, `${child.pid}\n`);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- PID persistence failure cannot undo an already-started daemon
     } catch (err) {
       log.warn('Signal: could not record signal-cli PID; an orphan would not be reaped', { pidFile, err });
     }
@@ -189,6 +194,10 @@ function spawnSignalDaemon(
 // ---------------------------------------------------------------------------
 
 const RPC_TIMEOUT_MS = 15_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
 
 class SignalTcpClient {
   private socket: Socket | null = null;
@@ -275,27 +284,30 @@ class SignalTcpClient {
   }
 
   private handleLine(line: string) {
-    let parsed: any;
+    let parsed: unknown;
     try {
       parsed = JSON.parse(line);
-    } catch {
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
       log.debug('Signal TCP: unparseable line', { line: line.slice(0, 200) });
       return;
     }
+    if (!isRecord(parsed)) return;
 
-    if (parsed.id && this.pending.has(parsed.id)) {
-      const p = this.pending.get(parsed.id)!;
-      this.pending.delete(parsed.id);
+    const id = typeof parsed.id === 'string' ? parsed.id : undefined;
+    if (id && this.pending.has(id)) {
+      const p = this.pending.get(id)!;
+      this.pending.delete(id);
       clearTimeout(p.timer);
-      if (parsed.error) {
-        p.reject(new Error(parsed.error.message ?? 'Signal RPC error'));
+      if (isRecord(parsed.error)) {
+        p.reject(new Error(typeof parsed.error.message === 'string' ? parsed.error.message : 'Signal RPC error'));
       } else {
         p.resolve(parsed.result);
       }
       return;
     }
 
-    if (parsed.method && this.onNotification) {
+    if (typeof parsed.method === 'string' && this.onNotification) {
       this.onNotification(parsed.method, parsed.params);
     }
   }
@@ -486,11 +498,13 @@ async function transcribeAudioOptional(filePath: string): Promise<string | null>
       try {
         unlinkSync(wavPath);
         unlinkSync(`${wavPath}.txt`);
+        // eslint-disable-next-line no-catch-all/no-catch-all -- transcription result remains valid when temporary cleanup fails
       } catch {
         // Best-effort cleanup; transcription output remains usable.
       }
       const text = out.replace(/\[[^\]]*\]/g, '').trim();
       if (text) return text;
+      // eslint-disable-next-line no-catch-all/no-catch-all -- optional local transcription falls through to the configured remote backend
     } catch (err) {
       log.debug('Signal: local whisper transcription failed, trying OpenAI', { err });
     }
@@ -520,6 +534,7 @@ async function transcribeAudioOptional(filePath: string): Promise<string | null>
         const json = (await res.json()) as { text?: string };
         if (json.text) return json.text.trim();
       }
+      // eslint-disable-next-line no-catch-all/no-catch-all -- transcription is optional and callers provide a voice-message placeholder
     } catch (err) {
       log.debug('Signal: OpenAI transcription failed', { err });
     }
@@ -649,10 +664,10 @@ export function createSignalAdapter(config: {
   // -- inbound handling --
 
   function handleNotification(setup: ChannelSetup, method: string, params: unknown): void {
-    if (method === 'receive') {
-      const envelope = (params as any)?.envelope;
-      if (envelope) {
-        handleEnvelope(setup, envelope).catch((err) => {
+    if (method === 'receive' && isRecord(params)) {
+      const envelope = params.envelope;
+      if (isRecord(envelope)) {
+        handleEnvelope(setup, envelope as SignalEnvelope).catch((err) => {
           log.error('Signal: error handling envelope', { err });
         });
       }
@@ -901,6 +916,7 @@ export function createSignalAdapter(config: {
       for (const p of tempPaths) {
         try {
           unlinkSync(p);
+          // eslint-disable-next-line no-catch-all/no-catch-all -- delivery outcome must not be replaced by temporary-file cleanup failure
         } catch {
           /* best-effort cleanup */
         }
@@ -954,7 +970,7 @@ export function createSignalAdapter(config: {
           const err = new Error(
             `Signal daemon not reachable at ${config.tcpHost}:${config.tcpPort}. Start it manually or set SIGNAL_MANAGE_DAEMON=true`,
           );
-          (err as any).name = 'NetworkError';
+          err.name = 'NetworkError';
           throw err;
         }
       }
@@ -981,6 +997,7 @@ export function createSignalAdapter(config: {
           name: 'NanoClaw',
           account: config.account,
         });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- profile metadata is optional during channel startup
       } catch {
         log.debug('Signal: could not set profile name');
       }
@@ -990,6 +1007,7 @@ export function createSignalAdapter(config: {
           typingIndicators: true,
           account: config.account,
         });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- typing configuration is optional during channel startup
       } catch {
         log.debug('Signal: could not enable typing indicators');
       }
@@ -1042,6 +1060,7 @@ export function createSignalAdapter(config: {
         const params: Record<string, unknown> = { recipient: [platformId] };
         if (config.account) params.account = config.account;
         await tcp.rpc('sendTyping', params);
+        // eslint-disable-next-line no-catch-all/no-catch-all -- typing indicators are best-effort UX and must not fail message delivery
       } catch (err) {
         log.debug('Signal: typing indicator failed', { platformId, err });
       }
@@ -1103,6 +1122,7 @@ registerChannelAdapter('signal', {
     if (manageDaemon && cliPath === 'signal-cli') {
       try {
         execFileSync('which', ['signal-cli'], { stdio: 'ignore' });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- any failed executable probe means this optional channel is unavailable
       } catch {
         log.debug('Signal: signal-cli binary not found, skipping channel');
         return null;

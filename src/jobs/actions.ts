@@ -92,6 +92,7 @@ registerDeliveryAction(
         route,
         `${label} started. I will send progress here every few minutes and a final result when it is done.`,
       );
+      // eslint-disable-next-line no-catch-all/no-catch-all -- delivery action converts job-start failures into a user-visible response
     } catch (err) {
       await deliverToOrigin(route, `Could not start job: ${err instanceof Error ? err.message : String(err)}`);
     }

@@ -24,6 +24,7 @@ export function resolveAvailableSharedResources(projectRoot: string): Map<string
         if (fs.lstatSync(path.join(sharedResourcesRoot, entry)).isDirectory()) {
           available.set(entry, `/app/shared/${entry}`);
         }
+        // eslint-disable-next-line no-catch-all/no-catch-all -- discovery skips unreadable entries without granting them
       } catch {
         /* skip unreadable entries */
       }
@@ -61,7 +62,9 @@ export function resolveHostPath(candidatePath: string, projectRoot: string = pro
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(candidatePath);
-  } catch {
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
     return candidatePath;
   }
   if (!stat.isSymbolicLink()) return candidatePath;

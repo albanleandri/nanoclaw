@@ -83,6 +83,7 @@ function readStore(): Store {
     const parsed = JSON.parse(raw) as Store;
     if (!Array.isArray(parsed.pairings)) return { pairings: [] };
     return parsed;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- pairing storage is recoverable cache state and safely resets when unreadable or malformed
   } catch {
     return { pairings: [] };
   }
@@ -278,6 +279,7 @@ export async function waitForPairing(code: string, opts: WaitForPairingOptions =
       if (watcher)
         try {
           watcher.close();
+          // eslint-disable-next-line no-catch-all/no-catch-all -- stopping an already-failed watcher is best-effort cleanup
         } catch {
           /* ignore */
         }
@@ -301,6 +303,7 @@ export async function waitForPairing(code: string, opts: WaitForPairingOptions =
           if (!a.matched) {
             try {
               opts.onAttempt(a);
+              // eslint-disable-next-line no-catch-all/no-catch-all -- observer failures must not break pairing detection
             } catch {
               /* ignore */
             }
@@ -330,6 +333,7 @@ export async function waitForPairing(code: string, opts: WaitForPairingOptions =
       watcher = fs.watch(dir, (_event, fname) => {
         if (!fname || fname.toString().startsWith(path.basename(storePath()))) check();
       });
+      // eslint-disable-next-line no-catch-all/no-catch-all -- polling remains available when filesystem watching is unsupported
     } catch {
       // fs.watch unsupported — poll-only is fine
     }
@@ -342,6 +346,7 @@ export async function waitForPairing(code: string, opts: WaitForPairingOptions =
 export function _resetForTest(): void {
   try {
     fs.unlinkSync(storePath());
+    // eslint-disable-next-line no-catch-all/no-catch-all -- test reset is idempotent across missing or inaccessible temporary state
   } catch {
     // ignore
   }

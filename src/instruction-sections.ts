@@ -164,6 +164,7 @@ export function collectSkillInstructionFragments(
         let installation;
         try {
           installation = getSkillInstallation(name);
+          // eslint-disable-next-line no-catch-all/no-catch-all -- failed provenance lookup excludes the skill from generated instructions
         } catch {
           return undefined;
         }

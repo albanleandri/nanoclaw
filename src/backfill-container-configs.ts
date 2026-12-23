@@ -41,6 +41,7 @@ export function backfillContainerConfigs(): void {
     if (fs.existsSync(filePath)) {
       try {
         legacy = JSON.parse(fs.readFileSync(filePath, 'utf8')) as LegacyContainerJson;
+        // eslint-disable-next-line no-catch-all/no-catch-all -- legacy config is optional and any unreadable/invalid file falls back to safe defaults
       } catch (err) {
         log.warn('Backfill: failed to parse container.json, using defaults', {
           folder: group.folder,

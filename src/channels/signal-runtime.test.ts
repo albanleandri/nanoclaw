@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, type MockInstance, vi } from 'vitest';
 
 vi.mock('./channel-registry.js', () => ({ registerChannelAdapter: vi.fn() }));
 vi.mock('../env.js', () => ({ readEnvFile: vi.fn(() => ({})) }));
@@ -33,19 +33,25 @@ vi.mock('../config.js', async () => {
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), execFileSync: vi.fn(), execSync: vi.fn() }));
 
 type Behavior = 'ok' | 'refuse' | 'hang' | 'connect-then-close' | 'connect-then-error';
+type RpcRequest = { id: string; method: string; params: Record<string, unknown> };
+type FakeSocket = EventEmitter & {
+  destroyed: boolean;
+  destroy: Mock<() => void>;
+  write: Mock<(data: string) => void>;
+};
 
 const net = vi.hoisted(() => ({
   behaviors: [] as Behavior[],
-  sockets: [] as any[],
+  sockets: [] as FakeSocket[],
   /** Return true when the request was handled; otherwise a `{}` result is sent. */
-  responder: null as null | ((req: any, sock: any) => boolean),
+  responder: null as null | ((req: RpcRequest, sock: FakeSocket) => boolean),
 }));
 
 vi.mock('node:net', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     createConnection: vi.fn((_port: number, _host: string, cb?: () => void) => {
-      const sock = new EventEmitter() as any;
+      const sock = new EventEmitter() as FakeSocket;
       sock.destroyed = false;
       sock.destroy = vi.fn(() => {
         if (sock.destroyed) return;
@@ -53,7 +59,7 @@ vi.mock('node:net', async () => {
         sock.emit('close');
       });
       sock.write = vi.fn((data: string) => {
-        const req = JSON.parse(data.trim());
+        const req = JSON.parse(data.trim()) as RpcRequest;
         if (net.responder?.(req, sock)) return;
         process.nextTick(() => sock.emit('data', Buffer.from(JSON.stringify({ id: req.id, result: {} }) + '\n')));
       });
@@ -120,7 +126,12 @@ const pidFile = () => join(dataDir, 'signal-cli.pid');
 /** A spawned signal-cli stand-in. `exitOn` lists the signals it obeys. */
 function fakeChild(opts: { pid?: number; exitOn?: string[] } = {}) {
   const exitOn = opts.exitOn ?? ['SIGTERM', 'SIGKILL'];
-  const child = new EventEmitter() as any;
+  const child = new EventEmitter() as EventEmitter & {
+    pid: number | undefined;
+    stdout: EventEmitter;
+    stderr: EventEmitter;
+    kill: Mock<(signal: string) => boolean>;
+  };
   child.pid = 'pid' in opts ? opts.pid : 4242;
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
@@ -128,16 +139,18 @@ function fakeChild(opts: { pid?: number; exitOn?: string[] } = {}) {
     if (exitOn.includes(sig)) process.nextTick(() => child.emit('exit', null, sig));
     return true;
   });
-  vi.mocked(spawn).mockReturnValueOnce(child);
+  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
   return child;
 }
 
 /** The JSON-RPC client socket (the last connection; earlier ones are readiness probes). */
 const rpcSocket = () => net.sockets[net.sockets.length - 1];
 
-function rpcCalls(method: string): any[] {
+function rpcCalls(method: string): RpcRequest[] {
   return net.sockets.flatMap((s) =>
-    s.write.mock.calls.map((c: any[]) => JSON.parse(c[0])).filter((r: any) => r.method === method),
+    s.write.mock.calls
+      .map((call) => JSON.parse(String(call[0])) as RpcRequest)
+      .filter((request) => request.method === method),
   );
 }
 
@@ -393,7 +406,7 @@ describe('orphaned daemon from a previous run', () => {
       const p = procs.get(Number(args[args.length - 1]));
       if (!p) throw new Error('ps: no such process');
       return `${p.command}\n`;
-    }) as any);
+    }) as unknown as typeof execFileSync);
   });
 
   afterEach(() => {
@@ -746,7 +759,7 @@ describe('voice notes', () => {
       if (cmd.startsWith('ffmpeg')) writeFileSync(wav, '');
       else writeFileSync(`${wav}.txt`, '');
       return '[00:00:00.000 --> 00:00:02.000] hello there\n';
-    }) as any);
+    }) as unknown as typeof execSync);
 
     expect(await receiveVoice()).toBe('[Voice: hello there]');
     expect(vi.mocked(execSync).mock.calls[1][0]).toContain('-m "/models/x.bin"');
@@ -759,7 +772,7 @@ describe('voice notes', () => {
     vi.stubEnv('WHISPER_BIN', '/usr/bin/whisper');
     vi.stubEnv('WHISPER_MODEL', '');
     vi.stubEnv('OPENAI_API_KEY', '');
-    vi.mocked(execSync).mockReturnValue('[BLANK_AUDIO]\n' as any);
+    vi.mocked(execSync).mockImplementation((() => '[BLANK_AUDIO]\n') as unknown as typeof execSync);
 
     expect(await receiveVoice()).toBe('[Voice Message]');
     expect(vi.mocked(execSync).mock.calls[1][0]).toContain('/.local/share/whisper/models/ggml-base.en.bin');
@@ -860,7 +873,7 @@ describe('outbound edge cases', () => {
     let paths: string[] = [];
     net.responder = (req, sock) => {
       if (req.method !== 'send') return false;
-      paths = req.params.attachments;
+      paths = req.params.attachments as string[];
       unlinkSync(paths[0]); // e.g. signal-cli consumed it
       process.nextTick(() =>
         sock.emit('data', Buffer.from(JSON.stringify({ id: req.id, error: { message: 'too large' } }) + '\n')),

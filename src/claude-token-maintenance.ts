@@ -25,6 +25,7 @@ export async function reconcileClaudeToken(): Promise<void> {
       secretId: CLAUDE_ONECLI_SECRET_ID,
     });
     log.info('Claude credential reconciled into OneCLI');
+    // eslint-disable-next-line no-catch-all/no-catch-all -- periodic maintenance logs failures and retries on the next scheduled tick
   } catch (err) {
     // Keep the host alive and retry next tick. refreshOnecliToken refuses to
     // replace the vault value with a known-expired token.

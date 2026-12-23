@@ -158,6 +158,7 @@ export async function dispatch(req: RequestFrame, ctx: CallerContext): Promise<R
   let parsed: unknown;
   try {
     parsed = cmd.parseArgs(req.args);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- command parsers expose validation failures through the protocol error contract
   } catch (e) {
     return err(req.id, 'invalid-args', errMsg(e));
   }
@@ -205,12 +206,14 @@ export async function dispatch(req: RequestFrame, ctx: CallerContext): Promise<R
     if (cmd.formatHuman) {
       try {
         return { id: req.id, ok: true, data, human: cmd.formatHuman(data) };
+        // eslint-disable-next-line no-catch-all/no-catch-all -- presentation failure must not replace a successful command result
       } catch (e) {
         // A broken renderer must not swallow a successful result.
         log.warn('formatHuman failed; returning raw data', { command: cmd.name, err: e });
       }
     }
     return { id: req.id, ok: true, data };
+    // eslint-disable-next-line no-catch-all/no-catch-all -- command handlers expose failures through the protocol error contract
   } catch (e) {
     return err(req.id, 'handler-error', errMsg(e));
   }

@@ -55,6 +55,7 @@ function describeRemedy(cause: FailureCause): string {
 function appendHostTaskNote(agentGroupId: string, seriesId: string, note: string): void {
   try {
     appendRunLog(agentGroupId, seriesId, note);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- run-log annotation is secondary to recurrence state transitions
   } catch (err) {
     log.warn('Could not append host task note to run log', { agentGroupId, seriesId, err });
   }
@@ -133,6 +134,7 @@ export async function handleRecurrence(
         ...(cause && { cause }),
         sessionId: session.id,
       });
+      // eslint-disable-next-line no-catch-all/no-catch-all -- one invalid recurrence is marked failed without blocking other due tasks
     } catch (err) {
       log.error('Failed to compute next recurrence', {
         messageId: msg.id,

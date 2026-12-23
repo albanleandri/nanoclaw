@@ -63,9 +63,7 @@ export async function startCliServer(socketPath: string = DEFAULT_SOCKET_PATH): 
     fs.unlinkSync(socketPath);
   } catch (err) {
     const e = err as NodeJS.ErrnoException;
-    if (e.code !== 'ENOENT') {
-      log.warn('Failed to unlink stale ncl socket (will try to bind anyway)', { socketPath, err });
-    }
+    if (e.code !== 'ENOENT') throw err;
   }
 
   const s = net.createServer({ allowHalfOpen: true }, (conn) => handleConnection(conn));
@@ -98,6 +96,7 @@ export async function startCliServer(socketPath: string = DEFAULT_SOCKET_PATH): 
       // privileged socket.
       try {
         fs.chmodSync(socketPath, 0o600);
+        // eslint-disable-next-line no-catch-all/no-catch-all -- permission failure is propagated by closing the server and rejecting readiness
       } catch (err) {
         log.error('Failed to secure ncl socket permissions; refusing to serve', { socketPath, err });
         s.close();
@@ -176,6 +175,7 @@ function write(conn: net.Socket, frame: ResponseFrame): void {
     }
     conn.write(serialized);
     conn.end();
+    // eslint-disable-next-line no-catch-all/no-catch-all -- peer disconnects cannot be recovered after response serialization
   } catch (err) {
     log.warn('Failed to write ncl CLI response', { err });
   }

@@ -184,6 +184,7 @@ export async function requestChannelApproval(input: RequestChannelApprovalInput)
           updateMessagingGroup(originMg.id, { name });
           originMg.name = name;
         }
+        // eslint-disable-next-line no-catch-all/no-catch-all -- channel display-name enrichment is non-authoritative metadata
       } catch {
         /* non-critical */
       }
@@ -205,8 +206,8 @@ export async function requestChannelApproval(input: RequestChannelApprovalInput)
   try {
     const parsed = JSON.parse(event.message.content) as Record<string, unknown>;
     senderName = (parsed.senderName ?? parsed.sender) as string | undefined;
-  } catch {
-    // non-critical
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
   }
 
   const channelName = originMg?.name ?? null;
@@ -250,6 +251,7 @@ export async function requestChannelApproval(input: RequestChannelApprovalInput)
       agentGroupCount: agentGroups.length,
       approver: delivery.userId,
     });
+    // eslint-disable-next-line no-catch-all/no-catch-all -- pending approval remains durable for operator inspection when card delivery fails
   } catch (err) {
     log.error('Channel registration card delivery failed', { messagingGroupId, err });
   }

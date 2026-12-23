@@ -42,6 +42,7 @@ export function readClaudeCredentials(filePath = CREDENTIALS_PATH): ClaudeOAuthC
   try {
     const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     return (data?.claudeAiOauth as ClaudeOAuthCredentials) ?? null;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- public reader contract maps missing, unreadable, and malformed credential files to null
   } catch {
     return null;
   }
@@ -103,6 +104,7 @@ export async function defaultFetcher(refreshToken: string, scopes: string[]): Pr
               subscriptionType: data.subscription_type ?? '',
               rateLimitTier: data.rate_limit_tier ?? '',
             });
+            // eslint-disable-next-line no-catch-all/no-catch-all -- HTTPS callback must resolve its nullable result for malformed or unexpected OAuth responses
           } catch (err) {
             log.error('Failed to parse token refresh response', { err });
             resolve(null);
@@ -130,11 +132,14 @@ function writeClaudeCredentials(creds: ClaudeOAuthCredentials, filePath: string)
     let existing: Record<string, unknown> = {};
     try {
       existing = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    } catch {
-      // File may not exist yet or be unreadable; start fresh
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!(error instanceof SyntaxError) && code !== 'ENOENT') throw error;
+      // Missing or malformed existing content is replaced with the refreshed credential document.
     }
     existing.claudeAiOauth = creds;
     fs.writeFileSync(filePath, JSON.stringify(existing, null, 2) + '\n');
+    // eslint-disable-next-line no-catch-all/no-catch-all -- token refresh remains usable in memory when persistence fails
   } catch (err) {
     log.error('Failed to write refreshed Claude credentials', { err });
   }
@@ -177,10 +182,12 @@ async function acquireCredentialsLock(filePath: string): Promise<() => void> {
         released = true;
         try {
           fs.unlinkSync(lockPath);
+          // eslint-disable-next-line no-catch-all/no-catch-all -- release must remain idempotent and cannot mask a completed refresh
         } catch {
           // Already gone (e.g. broken as stale by another process) — fine.
         }
       };
+      // eslint-disable-next-line no-catch-all/no-catch-all -- lock acquisition is explicitly best-effort and never throws by contract
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
         // Unexpected fs error (permissions, read-only mount, …) — don't block
@@ -193,6 +200,7 @@ async function acquireCredentialsLock(filePath: string): Promise<() => void> {
           fs.unlinkSync(lockPath);
           continue; // retry immediately now that the stale lock is gone
         }
+        // eslint-disable-next-line no-catch-all/no-catch-all -- lock bookkeeping contract deliberately degrades to best-effort on filesystem races/failures
       } catch {
         continue; // lock vanished between open and stat — retry
       }

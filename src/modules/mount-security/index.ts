@@ -66,6 +66,7 @@ export function loadMountAllowlist(): MountAllowlist | null {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(MOUNT_ALLOWLIST_PATH);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- unavailable allowlist fails closed by blocking every additional mount
   } catch {
     log.warn(
       'Mount allowlist not found - additional mounts will be BLOCKED. Create the file to enable additional mounts.',
@@ -115,6 +116,7 @@ export function loadMountAllowlist(): MountAllowlist | null {
     });
 
     return allowlist;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- invalid/unreadable allowlist fails closed and clears the cache
   } catch (err) {
     cache = null;
     log.error('Failed to load mount allowlist - additional mounts will be BLOCKED', {
@@ -146,6 +148,7 @@ function expandPath(p: string): string {
 function getRealPath(p: string): string | null {
   try {
     return fs.realpathSync(p);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- unresolved paths are rejected by returning null
   } catch {
     return null;
   }

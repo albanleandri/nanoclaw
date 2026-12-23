@@ -33,6 +33,7 @@ export function resolveProxyBindHost(): string {
   let ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>;
   try {
     ifaces = os.networkInterfaces();
+    // eslint-disable-next-line no-catch-all/no-catch-all -- proxy startup has a documented wildcard fallback when interface discovery is unavailable
   } catch (err) {
     log.warn('Could not inspect host network interfaces; using wildcard proxy bind', { err });
     return '0.0.0.0';
@@ -111,6 +112,7 @@ export function cleanupOrphans(): void {
     for (const name of orphans) {
       try {
         stopContainer(name);
+        // eslint-disable-next-line no-catch-all/no-catch-all -- cleanup continues because an orphan may already be stopped
       } catch {
         /* already stopped */
       }
@@ -118,6 +120,7 @@ export function cleanupOrphans(): void {
     if (orphans.length > 0) {
       log.info('Stopped orphaned containers', { count: orphans.length, names: orphans });
     }
+    // eslint-disable-next-line no-catch-all/no-catch-all -- orphan reconciliation is best-effort startup hygiene
   } catch (err) {
     log.warn('Failed to clean up orphaned containers', { err });
   }

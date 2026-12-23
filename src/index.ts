@@ -49,6 +49,7 @@ async function dispatchResponse(payload: ResponsePayload): Promise<void> {
     try {
       const claimed = await handler(payload);
       if (claimed) return;
+      // eslint-disable-next-line no-catch-all/no-catch-all -- response handlers are isolated so one module cannot block later claimants
     } catch (err) {
       log.error('Response handler threw', { questionId: payload.questionId, err });
     }
@@ -217,6 +218,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const cb of getShutdownCallbacks()) {
     try {
       await cb();
+      // eslint-disable-next-line no-catch-all/no-catch-all -- shutdown continues through all registered cleanup callbacks
     } catch (err) {
       log.error('Shutdown callback threw', { err });
     }

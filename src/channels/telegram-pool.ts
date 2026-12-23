@@ -60,6 +60,7 @@ export async function initTelegramPool(tokens: string[]): Promise<void> {
         poolBots.push({ token, username });
         log.info('Pool bot initialized', { username, poolSize: poolBots.length });
       }
+      // eslint-disable-next-line no-catch-all/no-catch-all -- a bad optional pool token must not discard working bots
     } catch (err) {
       log.error('Failed to initialize pool bot', { err });
     }
@@ -140,6 +141,7 @@ export async function deliverViaPool(
       if (result.ok && result.result && !firstId) {
         firstId = String((result.result as { message_id?: number }).message_id ?? '');
       }
+      // eslint-disable-next-line no-catch-all/no-catch-all -- fan-out continues so one failed pool bot does not block the others
     } catch (err) {
       log.error('Pool bot send failed', { agentGroupId, chatId, err });
     }

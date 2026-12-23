@@ -345,7 +345,8 @@ function extractAttachmentFiles(
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(contentStr);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return contentStr;
   }
 
@@ -600,6 +601,7 @@ export function readOutboxFiles(
       return undefined;
     }
     realOutboxDir = fs.realpathSync(outboxDir);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- outbox extraction fails closed when its directory cannot be inspected
   } catch (err) {
     log.warn('Failed to inspect outbox directory', { messageId, err });
     return undefined;
@@ -682,6 +684,7 @@ export function clearOutbox(agentGroupId: string, sessionId: string, messageId: 
       return;
     }
     fs.rmSync(realOutboxDir, { recursive: true, force: true });
+    // eslint-disable-next-line no-catch-all/no-catch-all -- post-delivery cleanup cannot reverse the completed external side effect
   } catch (err) {
     log.warn('Outbox cleanup failed (message already delivered)', { messageId, err });
   }

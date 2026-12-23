@@ -262,6 +262,7 @@ export async function requestApproval(opts: RequestApprovalOptions): Promise<voi
         layout: 'vertical',
       }),
     );
+    // eslint-disable-next-line no-catch-all/no-catch-all -- delivery failure is converted into row cleanup plus an agent notification
   } catch (err) {
     deletePendingApproval(approvalId);
     log.error('Failed to deliver approval card', { action, approvalId, err });

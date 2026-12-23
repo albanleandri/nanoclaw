@@ -93,6 +93,7 @@ export function stageOneCliFile(dataDir: string, kind: 'ca' | 'combined' | 'stub
     // rmSync above.
     try {
       fs.rmSync(temporary, { force: true });
+      // eslint-disable-next-line no-catch-all/no-catch-all -- cleanup must preserve the original staging/publish error
     } catch {
       // Best effort only while another error is already in flight.
     }

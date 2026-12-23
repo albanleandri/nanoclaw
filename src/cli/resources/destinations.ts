@@ -21,6 +21,7 @@ async function projectDestinationsToSessions(agentGroupId: string): Promise<void
   for (const session of getSessionsByAgentGroup(agentGroupId)) {
     try {
       writeDestinations(agentGroupId, session.id);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- one stale session projection must not block destination updates for the others
     } catch (err) {
       log.warn('Failed to project destinations to session inbound.db', { agentGroupId, sessionId: session.id, err });
     }

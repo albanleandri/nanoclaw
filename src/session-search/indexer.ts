@@ -34,6 +34,7 @@ export function indexSessionMessage(input: {
 export function tryIndexSessionMessage(input: Parameters<typeof indexSessionMessage>[0]): boolean {
   try {
     return indexSessionMessage(input);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- search index is a repairable projection and cannot block message delivery
   } catch (error) {
     // Projection failure is intentionally repairable and must not block delivery.
     log.warn('Session search indexing failed; reindex can repair it', {

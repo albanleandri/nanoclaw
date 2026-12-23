@@ -83,6 +83,7 @@ export function forwardAttachedFiles(
       return [];
     }
     realSourceDir = fs.realpathSync(sourceDir);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- attachment transfer fails closed when the source tree cannot be inspected
   } catch (err) {
     log.warn('agent-route: failed to inspect source outbox dir', {
       sourceMsgId: source.messageId,
@@ -124,6 +125,7 @@ export function forwardAttachedFiles(
         continue;
       }
       realSrc = fs.realpathSync(src);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- missing/unreadable referenced files are skipped without widening the path boundary
     } catch {
       log.warn('agent-route: referenced file missing in source outbox, skipped', {
         sourceMsgId: source.messageId,
@@ -141,6 +143,7 @@ export function forwardAttachedFiles(
     const dst = path.join(targetInboxDir, filename);
     try {
       fs.copyFileSync(realSrc, dst, fs.constants.COPYFILE_EXCL);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- target writes fail closed per attachment and never overwrite existing inbox files
     } catch (err) {
       log.warn('agent-route: refusing to write target inbox file', {
         sourceMsgId: source.messageId,
@@ -286,7 +289,8 @@ function forwardFileAttachments(
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(msg.content);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return msg.content;
   }
   const files = parsed.files as unknown;
@@ -319,7 +323,8 @@ function countForwardedFiles(contentStr: string): number {
   try {
     const parsed = JSON.parse(contentStr);
     return Array.isArray(parsed.attachments) ? parsed.attachments.length : 0;
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return 0;
   }
 }

@@ -66,6 +66,7 @@ export const applyInstallPackages: ApprovalHandler = async ({ session, payload, 
       if (s) wakeContainer(s);
     });
     log.info('Container rebuild completed (bundled with install)', { agentGroupId: session.agent_group_id });
+    // eslint-disable-next-line no-catch-all/no-catch-all -- approved apply failure is converted into an explicit agent/operator notification
   } catch (e) {
     notify(
       `Packages added to config (${pkgs}) but rebuild failed: ${e instanceof Error ? e.message : String(e)}. Tell the user — an admin will need to retry the install_packages request or inspect the build logs.`,

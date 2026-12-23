@@ -84,6 +84,7 @@ export async function deliverJobEventsOnce(): Promise<void> {
         throw new Error('job messaging-group route does not match its channel route');
       }
       route = { channelType: messagingGroup.channel_type, platformId: messagingGroup.platform_id };
+      // eslint-disable-next-line no-catch-all/no-catch-all -- unauthorized/invalid routes stay pending without blocking other jobs
     } catch (err) {
       log.warn('Job event route authorization failed; leaving events pending', { jobId: job.id, err });
       continue;
@@ -108,6 +109,7 @@ export async function deliverJobEventsOnce(): Promise<void> {
           platform_message_id: platformMessageId ?? null,
           delivered_at: new Date().toISOString(),
         });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- durable pending event remains available for the next delivery retry
       } catch (err) {
         log.warn('Job event delivery failed, will retry', { jobId: job.id, eventSeq: event.seq, err });
       }
@@ -131,6 +133,7 @@ async function poll(): Promise<void> {
   if (!polling) return;
   try {
     await deliverJobEventsOnce();
+    // eslint-disable-next-line no-catch-all/no-catch-all -- recurring poll logs and re-arms after any tick failure
   } catch (err) {
     log.error('Job delivery poll error', { err });
   }

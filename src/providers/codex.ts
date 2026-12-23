@@ -40,6 +40,7 @@ const HOST_CODEX_AUTH_PATH = path.join(process.env.HOME || process.env.USERPROFI
 function readCodexAuthJson(authPath: string): CodexAuthJson | undefined {
   try {
     return JSON.parse(fs.readFileSync(authPath, 'utf-8')) as CodexAuthJson;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- unavailable optional host auth means no Codex auth mount
   } catch {
     return undefined;
   }
@@ -55,6 +56,7 @@ function shouldCopyHostCodexAuth(sourcePath: string, destPath: string): boolean 
     const sourceStat = fs.statSync(sourcePath);
     const destStat = fs.statSync(destPath);
     return sourceStat.mtimeMs > destStat.mtimeMs + 1000;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- any failed stat conservatively requests a refresh
   } catch {
     return true;
   }
@@ -139,8 +141,9 @@ function syncCodexSkillLinks(groupDir: string, selectedSkills: string[] | 'all')
     let isSymlink = false;
     try {
       isSymlink = fs.lstatSync(entryPath).isSymbolicLink();
-    } catch {
-      continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
     }
     if (isSymlink && !desired.has(entry)) fs.unlinkSync(entryPath);
   }
@@ -151,8 +154,8 @@ function syncCodexSkillLinks(groupDir: string, selectedSkills: string[] | 'all')
       const stat = fs.lstatSync(linkPath);
       if (stat.isSymbolicLink() && fs.readlinkSync(linkPath) === target) continue;
       fs.rmSync(linkPath, { recursive: true, force: true });
-    } catch {
-      /* missing */
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     fs.symlinkSync(target, linkPath);
   }
@@ -176,8 +179,9 @@ function addSkillsFrom(root: string, containerBase: string, out: Map<string, str
       if (fs.statSync(path.join(root, entry)).isDirectory()) {
         out.set(entry, `${containerBase}/${entry}`);
       }
-    } catch {
-      /* skip */
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
     }
   }
 }

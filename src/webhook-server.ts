@@ -111,6 +111,7 @@ function ensureServer(): void {
         },
       });
       await fromWebResponse(webRes, res);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- HTTP boundary converts handler failures into a generic 500 response
     } catch (err) {
       log.error('Webhook handler error', { adapter: adapterName, url: req.url, err });
       res.writeHead(500, { 'Content-Type': 'text/plain' });

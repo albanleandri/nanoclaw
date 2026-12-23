@@ -116,6 +116,7 @@ async function handleRegisteredApproval(
   try {
     await handler({ session, payload, userId, notify });
     log.info('Approval handled', { approvalId: approval.approval_id, action: approval.action, userId });
+    // eslint-disable-next-line no-catch-all/no-catch-all -- approved action failure is reported to the requesting agent and the row is finalized
   } catch (err) {
     log.error('Approval handler threw', { approvalId: approval.approval_id, action: approval.action, err });
     notify(

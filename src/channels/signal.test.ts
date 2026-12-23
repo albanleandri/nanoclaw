@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach, type Mock } from 'vitest';
 
 // --- Mocks ---
 
@@ -21,32 +21,31 @@ vi.mock('node:child_process', () => ({
 // --- TCP socket mock ---
 
 import { EventEmitter } from 'events';
+import type { Socket } from 'node:net';
+
+type FakeSocket = EventEmitter & {
+  write: Mock<(data: string) => void>;
+  destroy: Mock<() => void>;
+  destroyed: boolean;
+};
 
 const tcpRef = vi.hoisted(() => ({
   rpcResponses: new Map<string, unknown>(),
-  fakeSocket: null as any,
+  fakeSocket: null as FakeSocket | null,
 }));
 
-function createFakeSocket(): EventEmitter & {
-  write: ReturnType<typeof vi.fn>;
-  destroy: ReturnType<typeof vi.fn>;
-  destroyed: boolean;
-} {
-  const sock = new EventEmitter() as any;
+function createFakeSocket(): FakeSocket {
+  const sock = new EventEmitter() as FakeSocket;
   sock.destroyed = false;
   sock.destroy = vi.fn(() => {
     sock.destroyed = true;
     sock.emit('close');
   });
   sock.write = vi.fn((data: string) => {
-    try {
-      const req = JSON.parse(data.trim());
-      const result = tcpRef.rpcResponses.get(req.method) ?? { ok: true };
-      const response = JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\n';
-      setImmediate(() => sock.emit('data', Buffer.from(response)));
-    } catch {
-      /* ignore */
-    }
+    const req = JSON.parse(data.trim()) as { id: string; method: string };
+    const result = tcpRef.rpcResponses.get(req.method) ?? { ok: true };
+    const response = JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\n';
+    setImmediate(() => sock.emit('data', Buffer.from(response)));
   });
   return sock;
 }
@@ -86,21 +85,20 @@ function createAdapter() {
   });
 }
 
+function connectedSocket(): FakeSocket {
+  if (!tcpRef.fakeSocket) throw new Error('TCP socket not connected');
+  return tcpRef.fakeSocket;
+}
+
 function getRpcCalls(): Array<{
   method: string;
   params: Record<string, unknown>;
   id: string;
 }> {
   if (!tcpRef.fakeSocket) return [];
-  return tcpRef.fakeSocket.write.mock.calls
-    .map((c: any[]) => {
-      try {
-        return JSON.parse(c[0].trim());
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean);
+  return tcpRef.fakeSocket.write.mock.calls.map(
+    (call) => JSON.parse(String(call[0]).trim()) as { method: string; params: Record<string, unknown>; id: string },
+  );
 }
 
 function getRpcCallsForMethod(method: string) {
@@ -108,14 +106,14 @@ function getRpcCallsForMethod(method: string) {
 }
 
 function pushEvent(envelope: Record<string, unknown>) {
-  if (!tcpRef.fakeSocket) throw new Error('TCP socket not connected');
+  const socket = connectedSocket();
   const notification =
     JSON.stringify({
       jsonrpc: '2.0',
       method: 'receive',
       params: { envelope },
     }) + '\n';
-  tcpRef.fakeSocket.emit('data', Buffer.from(notification));
+  socket.emit('data', Buffer.from(notification));
 }
 
 // --- Tests ---
@@ -130,11 +128,7 @@ describe('SignalAdapter', () => {
   });
 
   afterEach(() => {
-    try {
-      tcpRef.fakeSocket?.destroy();
-    } catch {
-      // already closed
-    }
+    tcpRef.fakeSocket?.destroy();
   });
 
   // --- Connection lifecycle ---
@@ -167,11 +161,11 @@ describe('SignalAdapter', () => {
 
     it('throws NetworkError if daemon is unreachable', async () => {
       const { createConnection } = await import('node:net');
-      vi.mocked(createConnection).mockImplementationOnce((..._args: any[]) => {
+      vi.mocked(createConnection).mockImplementationOnce(((_port: number, _host: string, _listener?: () => void) => {
         const sock = createFakeSocket();
         setImmediate(() => sock.emit('error', new Error('Connection refused')));
-        return sock as any;
-      });
+        return sock as unknown as Socket;
+      }) as typeof createConnection);
 
       const adapter = createAdapter();
       await expect(adapter.setup(createMockSetup())).rejects.toThrow(/not reachable/);
@@ -516,7 +510,8 @@ describe('SignalAdapter', () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
 
-      tcpRef.fakeSocket.write.mockImplementation((data: string) => {
+      const socket = connectedSocket();
+      socket.write.mockImplementation((data: string) => {
         const req = JSON.parse(data.trim());
         const response =
           JSON.stringify({
@@ -524,7 +519,7 @@ describe('SignalAdapter', () => {
             id: req.id,
             error: { message: 'temporary Signal failure' },
           }) + '\n';
-        setImmediate(() => tcpRef.fakeSocket.emit('data', Buffer.from(response)));
+        setImmediate(() => socket.emit('data', Buffer.from(response)));
       });
 
       await expect(
@@ -625,7 +620,7 @@ describe('SignalAdapter', () => {
       const fs = await import('node:fs');
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'file',
@@ -651,7 +646,7 @@ describe('SignalAdapter', () => {
     it('sends text first, then attachment, when both are present', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'file',
@@ -677,7 +672,7 @@ describe('SignalAdapter', () => {
     it('sends multiple attachments in a single send call', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'file',
@@ -701,7 +696,7 @@ describe('SignalAdapter', () => {
     it('uses groupId for group destinations', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('group:abc123', null, {
         kind: 'file',
@@ -729,7 +724,7 @@ describe('SignalAdapter', () => {
       const os = await import('node:os');
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'file',
@@ -755,7 +750,7 @@ describe('SignalAdapter', () => {
     it('sends bold text with textStyle parameter', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'text',
@@ -774,7 +769,7 @@ describe('SignalAdapter', () => {
     it('sends inline code with MONOSPACE style', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'text',
@@ -792,7 +787,7 @@ describe('SignalAdapter', () => {
     it('sends plain text without textStyle', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'text',
@@ -812,32 +807,29 @@ describe('SignalAdapter', () => {
       await adapter.setup(createMockSetup());
 
       let sendCount = 0;
-      tcpRef.fakeSocket.write.mockImplementation((data: string) => {
-        try {
-          const req = JSON.parse(data.trim());
-          if (req.method === 'send') {
-            sendCount++;
-            if (sendCount === 1) {
-              const response =
-                JSON.stringify({
-                  jsonrpc: '2.0',
-                  id: req.id,
-                  error: { message: 'Unknown parameter: textStyle' },
-                }) + '\n';
-              setImmediate(() => tcpRef.fakeSocket.emit('data', Buffer.from(response)));
-              return;
-            }
+      const socket = connectedSocket();
+      socket.write.mockImplementation((data: string) => {
+        const req = JSON.parse(data.trim()) as { id: string; method: string };
+        if (req.method === 'send') {
+          sendCount++;
+          if (sendCount === 1) {
+            const response =
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: req.id,
+                error: { message: 'Unknown parameter: textStyle' },
+              }) + '\n';
+            setImmediate(() => socket.emit('data', Buffer.from(response)));
+            return;
           }
-          const response =
-            JSON.stringify({
-              jsonrpc: '2.0',
-              id: req.id,
-              result: { ok: true },
-            }) + '\n';
-          setImmediate(() => tcpRef.fakeSocket.emit('data', Buffer.from(response)));
-        } catch {
-          /* ignore */
         }
+        const response =
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: req.id,
+            result: { ok: true },
+          }) + '\n';
+        setImmediate(() => socket.emit('data', Buffer.from(response)));
       });
 
       await adapter.deliver('+15555550123', null, {
@@ -856,7 +848,7 @@ describe('SignalAdapter', () => {
     it('tracks nested styles with correct offsets', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'text',
@@ -877,7 +869,7 @@ describe('SignalAdapter', () => {
     it('maps *single-asterisk* to ITALIC', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'text',
@@ -895,7 +887,7 @@ describe('SignalAdapter', () => {
     it('maps _underscore_ to ITALIC', async () => {
       const adapter = createAdapter();
       await adapter.setup(createMockSetup());
-      tcpRef.fakeSocket.write.mockClear();
+      connectedSocket().write.mockClear();
 
       await adapter.deliver('+15555550123', null, {
         kind: 'text',
@@ -976,7 +968,7 @@ describe('SignalAdapter', () => {
       expect(adapter.isConnected()).toBe(true);
 
       // Simulate the daemon dropping the TCP connection.
-      tcpRef.fakeSocket.destroy();
+      connectedSocket().destroy();
       await new Promise((r) => setTimeout(r, 20));
 
       expect(adapter.isConnected()).toBe(false);

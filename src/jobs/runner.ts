@@ -98,6 +98,7 @@ function handleJsonLine(jobId: string, line: string): void {
     const parsed = JSON.parse(line) as ManagedJobEvent;
     if (!parsed || typeof parsed.type !== 'string') throw new Error('missing string type');
     appendRunnerEvent(jobId, parsed);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- malformed child output is converted into a durable warning event
   } catch (err) {
     appendJobEvent(jobId, {
       id: eventId(jobId),

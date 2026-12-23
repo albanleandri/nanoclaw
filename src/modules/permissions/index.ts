@@ -70,7 +70,8 @@ function extractAndUpsertUser(event: InboundEvent): string | null {
   let content: Record<string, unknown>;
   try {
     content = JSON.parse(event.message.content) as Record<string, unknown>;
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return null;
   }
 
@@ -107,7 +108,8 @@ function extractAndUpsertUser(event: InboundEvent): string | null {
 function safeParseContent(raw: string): { text?: string; sender?: string; senderId?: string } {
   try {
     return JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return { text: raw };
   }
 }
@@ -291,6 +293,7 @@ async function handleSenderApprovalResponse(payload: ResponsePayload): Promise<b
     try {
       const event = JSON.parse(row.original_message) as InboundEvent;
       await routeInbound(event);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- approval is already resolved; replay failure is logged for operator recovery
     } catch (err) {
       log.error('Failed to replay message after sender approval', { approvalId: row.id, err });
     }
@@ -391,6 +394,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
           layout: 'vertical',
         }),
       );
+      // eslint-disable-next-line no-catch-all/no-catch-all -- pending channel approval remains durable when follow-up delivery fails
     } catch (err) {
       log.error('Channel registration: agent-selection card delivery failed', {
         messagingGroupId: row.messaging_group_id,
@@ -433,6 +437,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
         'chat-sdk',
         JSON.stringify({ text: 'Reply with the name for your new agent:' }),
       );
+      // eslint-disable-next-line no-catch-all/no-catch-all -- pending channel approval remains durable when name-prompt delivery fails
     } catch (err) {
       log.error('Channel registration: name prompt delivery failed', {
         messagingGroupId: row.messaging_group_id,
@@ -477,6 +482,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
   let event: InboundEvent;
   try {
     event = JSON.parse(row.original_message) as InboundEvent;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- corrupt durable approval payload is logged and terminates only this resolution
   } catch (err) {
     log.error('Channel registration: failed to parse stored event', {
       messagingGroupId: row.messaging_group_id,
@@ -525,6 +531,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
 
   try {
     await routeInbound(event);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- wiring is already committed; replay failure is logged for operator recovery
   } catch (err) {
     log.error('Failed to replay message after channel approval', {
       messagingGroupId: row.messaging_group_id,
@@ -554,7 +561,8 @@ setMessageInterceptor(async (event: InboundEvent): Promise<boolean> => {
   try {
     const parsed = JSON.parse(event.message.content) as Record<string, unknown>;
     text = (typeof parsed.text === 'string' ? parsed.text : undefined)?.trim();
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     /* fall through */
   }
 
@@ -577,6 +585,7 @@ setMessageInterceptor(async (event: InboundEvent): Promise<boolean> => {
   let originalEvent: InboundEvent;
   try {
     originalEvent = JSON.parse(row.original_message) as InboundEvent;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- corrupt durable approval payload is logged and terminates only this resolution
   } catch (err) {
     log.error('Channel registration: failed to parse stored event', {
       messagingGroupId: row.messaging_group_id,
@@ -625,6 +634,7 @@ setMessageInterceptor(async (event: InboundEvent): Promise<boolean> => {
 
   try {
     await routeInbound(originalEvent);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- new-agent wiring is already committed; replay failure is logged for operator recovery
   } catch (err) {
     log.error('Failed to replay message after channel approval', {
       messagingGroupId: row.messaging_group_id,

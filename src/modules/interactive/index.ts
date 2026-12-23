@@ -73,6 +73,7 @@ async function editChoiceMessage(
       'chat-sdk',
       JSON.stringify({ operation: 'edit', messageId, text }),
     );
+    // eslint-disable-next-line no-catch-all/no-catch-all -- answer state is durable even when the cosmetic prompt edit fails
   } catch (err) {
     log.warn('Failed to update durable choice prompt', { callbackToken: interaction.callback_token, err });
   }
@@ -180,6 +181,7 @@ export function reconcileDurableChoiceResponses(): { enqueued: number; expired: 
   for (const interaction of listUnenqueuedChoiceAnswers()) {
     try {
       if (enqueueChoiceResponse(interaction)) enqueued++;
+      // eslint-disable-next-line no-catch-all/no-catch-all -- reconciliation isolates corrupt/stale interactions and continues with the remainder
     } catch (err) {
       log.warn('Failed to reconcile durable choice response', { callbackToken: interaction.callback_token, err });
     }

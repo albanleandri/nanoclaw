@@ -13,6 +13,7 @@ export function readEnvFile(keys: string[]): Record<string, string> {
   let content: string;
   try {
     content = fs.readFileSync(envFile, 'utf-8');
+    // eslint-disable-next-line no-catch-all/no-catch-all -- optional environment file falls back to defaults when unavailable
   } catch (err) {
     log.debug('.env file not found, using defaults', { err });
     return {};
@@ -50,6 +51,7 @@ export function readEnvFileByPrefix(prefix: string): Record<string, string> {
   let content: string;
   try {
     content = fs.readFileSync(envFile, 'utf-8');
+    // eslint-disable-next-line no-catch-all/no-catch-all -- update helper treats an unavailable optional environment file as empty
   } catch {
     return {};
   }

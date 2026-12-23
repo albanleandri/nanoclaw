@@ -225,7 +225,8 @@ function isScreenMarketCommand(text: string): boolean {
 function safeParseContent(raw: string): { text?: string; sender?: string; senderId?: string } {
   try {
     return JSON.parse(raw);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return { text: raw };
   }
 }
@@ -466,7 +467,8 @@ function evaluateEngage(
       if (pat === '.') return true;
       try {
         return new RegExp(pat).test(text);
-      } catch {
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
         // Bad regex: fail open so admin sees the agent responding + can fix.
         return true;
       }

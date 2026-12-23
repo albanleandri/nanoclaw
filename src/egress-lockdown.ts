@@ -26,6 +26,7 @@ function dockerOk(args: string[]): boolean {
   try {
     execFileSync(CONTAINER_RUNTIME_BIN, args, { stdio: 'pipe', timeout: 15_000 });
     return true;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- command probe contract maps every runtime failure to false
   } catch {
     return false;
   }
@@ -39,6 +40,7 @@ function gatewayAttached(): boolean {
       { stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf-8', timeout: 15_000 },
     );
     return out.split(/\s+/).includes(ONECLI_GATEWAY_CONTAINER);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- inspection failure conservatively reports the gateway as unavailable
   } catch {
     return false;
   }

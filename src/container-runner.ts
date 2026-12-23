@@ -410,6 +410,7 @@ export function killContainer(sessionId: string, reason: string, onExit?: () => 
   log.info('Killing container', { sessionId, reason, containerName: entry.containerName });
   try {
     stopContainer(entry.containerName);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- Docker stop failure falls back to killing the supervised process
   } catch {
     entry.process.kill('SIGKILL');
   }
@@ -810,8 +811,8 @@ export function syncSkillSymlinks(
       if (fs.lstatSync(entryPath).isSymbolicLink() && !desired.has(entry)) {
         fs.unlinkSync(entryPath);
       }
-    } catch {
-      /* skip */
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
 
@@ -828,8 +829,8 @@ export function syncSkillSymlinks(
       } else {
         fs.rmSync(linkPath, { recursive: true, force: true });
       }
-    } catch {
-      /* missing — fall through to create */
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     fs.symlinkSync(containerTarget, linkPath);
   }
@@ -862,8 +863,8 @@ export function syncSharedResourceSymlinks(
       if (fs.lstatSync(entryPath).isSymbolicLink() && !desired.has(entry)) {
         fs.unlinkSync(entryPath);
       }
-    } catch {
-      /* skip */
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
 
@@ -877,8 +878,8 @@ export function syncSharedResourceSymlinks(
       } else {
         fs.rmSync(linkPath, { recursive: true, force: true });
       }
-    } catch {
-      /* missing */
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     fs.symlinkSync(containerTarget, linkPath);
   }
@@ -902,6 +903,7 @@ async function buildContainerLaunchPlan(
   try {
     const creds = JSON.parse(fs.readFileSync(credsPath, 'utf8')) as Record<string, unknown>;
     oauthCredentialsAvailable = Boolean((creds?.claudeAiOauth as Record<string, unknown> | undefined)?.accessToken);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- absent or unreadable optional OAuth state correctly selects API-key mode
   } catch {
     // API key mode via OneCLI is correct.
   }

@@ -313,7 +313,8 @@ export function getContainerState(outDb: Database.Database): ContainerState | nu
       )
       .get() as ContainerState | undefined;
     return row ?? null;
-  } catch {
+  } catch (error) {
+    if (!(error instanceof Error && /no such table: container_state/i.test(error.message))) throw error;
     // Table not present on older session DBs — treat as "no tool in flight".
     return null;
   }

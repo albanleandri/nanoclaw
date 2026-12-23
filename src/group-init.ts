@@ -113,24 +113,28 @@ const PRE_COMPACT_COMMAND = 'bun /app/src/compact-instructions.ts';
  * Runs on every group init so pre-existing groups pick up the hook.
  */
 function ensurePreCompactHook(settingsFile: string, initialized: string[]): void {
+  let settings: Record<string, unknown> & { hooks?: Record<string, unknown> };
   try {
     const raw = fs.readFileSync(settingsFile, 'utf-8');
-    const settings = JSON.parse(raw);
-
-    // Check if there's already a PreCompact hook with our command.
-    const existing = settings.hooks?.PreCompact as unknown[] | undefined;
-    if (existing && JSON.stringify(existing).includes(PRE_COMPACT_COMMAND)) return;
-
-    // Add the hook, preserving existing hooks.
-    if (!settings.hooks) settings.hooks = {};
-    if (!settings.hooks.PreCompact) settings.hooks.PreCompact = [];
-    settings.hooks.PreCompact.push({
-      hooks: [{ type: 'command', command: PRE_COMPACT_COMMAND }],
-    });
-
-    fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + '\n');
-    initialized.push('settings.json (added PreCompact hook)');
-  } catch {
-    // Don't break init if settings.json is malformed — it'll use whatever's there.
+    settings = JSON.parse(raw) as Record<string, unknown> & { hooks?: Record<string, unknown> };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (error instanceof SyntaxError || code === 'ENOENT') return;
+    throw error;
   }
+
+  // Check if there's already a PreCompact hook with our command.
+  const existing = settings.hooks?.PreCompact as unknown[] | undefined;
+  if (existing && JSON.stringify(existing).includes(PRE_COMPACT_COMMAND)) return;
+
+  // Add the hook, preserving existing hooks.
+  if (!settings.hooks) settings.hooks = {};
+  const preCompact = (settings.hooks.PreCompact ?? []) as unknown[];
+  preCompact.push({
+    hooks: [{ type: 'command', command: PRE_COMPACT_COMMAND }],
+  });
+  settings.hooks.PreCompact = preCompact;
+
+  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + '\n');
+  initialized.push('settings.json (added PreCompact hook)');
 }

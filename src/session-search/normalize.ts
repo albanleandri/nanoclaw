@@ -24,7 +24,8 @@ export function normalizeSessionText(input: {
   let parsed: unknown;
   try {
     parsed = JSON.parse(input.content);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     // Malformed historical rows are not searchable documents.
     return undefined;
   }

@@ -94,6 +94,7 @@ export function startOneCLIApprovalHandler(deliveryAdapter: ChannelDeliveryAdapt
   handle = onecli.configureManualApproval(async (request: ApprovalRequest): Promise<Decision> => {
     try {
       return await handleOneCLIApprovalRequest(request, adapterRef);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- credential gateway boundary must return an explicit deny on every handler failure
     } catch (err) {
       log.error('OneCLI approval handler errored', { id: request.id, err });
       return 'deny';
@@ -220,6 +221,7 @@ export async function handleOneCLIApprovalRequest(
     if (platformMessageId) {
       updatePendingApprovalPlatformMessageId(approvalId, platformMessageId);
     }
+    // eslint-disable-next-line no-catch-all/no-catch-all -- delivery failure resolves the pending gateway decision as deny
   } catch (err) {
     const state = pending.get(approvalId);
     if (!state) return decisionPromise;
@@ -258,6 +260,7 @@ async function editCardExpired(row: PendingApproval, reason: string): Promise<vo
         text: `Expired (${reason})`,
       }),
     );
+    // eslint-disable-next-line no-catch-all/no-catch-all -- expiry state is durable even if the cosmetic platform edit fails
   } catch (err) {
     log.warn('Failed to edit expired OneCLI approval card', { approvalId: row.approval_id, err });
   }

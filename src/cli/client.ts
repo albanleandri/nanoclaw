@@ -92,6 +92,7 @@ async function main(): Promise<void> {
   let res;
   try {
     res = await transport.sendFrame(req);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- executable boundary converts transport failures into a stable CLI exit status
   } catch (e) {
     process.stderr.write(formatTransportError(e));
     process.exit(2);

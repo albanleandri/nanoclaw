@@ -88,6 +88,7 @@ export function setTypingAdapter(a: TypingAdapter): void {
 async function triggerTyping(channelType: string, platformId: string, threadId: string | null): Promise<void> {
   try {
     await adapter?.setTyping?.(channelType, platformId, threadId);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- typing is best-effort UX and must not affect routing
   } catch {
     // Typing is best-effort — don't let it fail delivery or routing.
   }
@@ -101,6 +102,7 @@ async function sendStatus(
 ): Promise<void> {
   try {
     await adapter?.sendStatus?.(channelType, platformId, threadId, text);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- waiting status is best-effort UX and must not affect routing
   } catch {
     // Waiting status is UX-only; never fail routing or delivery.
   }
@@ -111,6 +113,7 @@ function isHeartbeatFresh(agentGroupId: string, sessionId: string): boolean {
   try {
     const stat = fs.statSync(hbPath);
     return Date.now() - stat.mtimeMs < HEARTBEAT_FRESH_MS;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- unavailable heartbeat is represented as inactive typing state
   } catch {
     return false;
   }

@@ -229,7 +229,8 @@ function parseContent(raw: string): { prompt: string; script: string | null; ori
       script: typeof parsed.script === 'string' ? parsed.script : null,
       originSessionId: typeof parsed.originSessionId === 'string' ? parsed.originSessionId : null,
     };
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     // LEGACY-COMPAT(v1-tasks): plain-string content from rows that predate the
     // JSON envelope. Removable once no pre-v2 session DBs remain in the wild.
     return { prompt: raw, script: null, originSessionId: null };

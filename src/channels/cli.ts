@@ -66,9 +66,7 @@ function createAdapter(): ChannelAdapter {
         fs.unlinkSync(sock);
       } catch (err) {
         const e = err as NodeJS.ErrnoException;
-        if (e.code !== 'ENOENT') {
-          log.warn('Failed to unlink stale CLI socket (will try to bind anyway)', { sock, err });
-        }
+        if (e.code !== 'ENOENT') throw err;
       }
 
       server = net.createServer((socket) => handleConnection(socket, config));
@@ -80,8 +78,11 @@ function createAdapter(): ChannelAdapter {
           // users can't send into this agent.
           try {
             fs.chmodSync(sock, 0o600);
+            // eslint-disable-next-line no-catch-all/no-catch-all -- setup failure is propagated through the surrounding Promise rejection
           } catch (err) {
-            log.warn('Failed to chmod CLI socket (continuing)', { sock, err });
+            server?.close();
+            reject(new Error(`Failed to secure CLI socket permissions: ${sock}`, { cause: err }));
+            return;
           }
           log.info('CLI channel listening', { sock });
           resolve();
@@ -93,6 +94,7 @@ function createAdapter(): ChannelAdapter {
       if (client) {
         try {
           client.end();
+          // eslint-disable-next-line no-catch-all/no-catch-all -- teardown remains best-effort after the client is already unusable
         } catch {
           // swallow — teardown is best-effort
         }
@@ -107,8 +109,11 @@ function createAdapter(): ChannelAdapter {
       // Remove the socket file so a relaunch doesn't trip over it.
       try {
         fs.unlinkSync(socketPath());
-      } catch {
-        // swallow
+        // eslint-disable-next-line no-catch-all/no-catch-all -- teardown logs cleanup failure but must still release the adapter
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          log.warn('Failed to remove CLI socket during teardown', { error });
+        }
       }
     },
 
@@ -128,6 +133,7 @@ function createAdapter(): ChannelAdapter {
       if (text === null) return undefined;
       try {
         client.write(JSON.stringify({ text }) + '\n');
+        // eslint-disable-next-line no-catch-all/no-catch-all -- disconnected terminal writes are non-durable UX; the outbound row remains persisted
       } catch (err) {
         log.warn('Failed to write to CLI client', { err });
       }
@@ -148,6 +154,7 @@ function createAdapter(): ChannelAdapter {
         try {
           client.write(JSON.stringify({ text: '[superseded by a newer client]' }) + '\n');
           client.end();
+          // eslint-disable-next-line no-catch-all/no-catch-all -- superseding a broken prior client must still install the new one
         } catch {
           // swallow
         }
@@ -188,7 +195,8 @@ function createAdapter(): ChannelAdapter {
     };
     try {
       payload = JSON.parse(line);
-    } catch (_err) {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       log.warn('CLI: ignoring non-JSON line from client', { line });
       return;
     }
@@ -219,6 +227,7 @@ function createAdapter(): ChannelAdapter {
       };
       try {
         await config.onInboundEvent(event);
+        // eslint-disable-next-line no-catch-all/no-catch-all -- socket event handlers cannot reflect routing failures to the one-shot client
       } catch (err) {
         log.error('CLI: onInboundEvent threw', { err });
       }
@@ -239,6 +248,7 @@ function createAdapter(): ChannelAdapter {
           senderId: `cli:${PLATFORM_ID}`,
         },
       });
+      // eslint-disable-next-line no-catch-all/no-catch-all -- socket event handlers log routing failures instead of creating unhandled rejections
     } catch (err) {
       log.error('CLI: onInbound threw', { err });
     }

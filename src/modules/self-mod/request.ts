@@ -34,6 +34,7 @@ export async function handleInstallPackages(content: Record<string, unknown>, se
       requireOne: true,
       maxCount: MAX_PACKAGES_PER_REQUEST,
     }));
+    // eslint-disable-next-line no-catch-all/no-catch-all -- package parser failures are converted into the requester's validation response
   } catch (error) {
     const message = error instanceof Error ? error.message : 'invalid package request';
     notifyAgent(session, `install_packages failed: ${message}.`);

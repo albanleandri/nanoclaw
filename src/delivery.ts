@@ -163,6 +163,7 @@ async function pollActive(): Promise<void> {
 
   try {
     await deliverToSessions(getRunningSessions());
+    // eslint-disable-next-line no-catch-all/no-catch-all -- poll loop logs and re-arms after any tick-level failure
   } catch (err) {
     log.error('Active delivery poll error', { err });
   }
@@ -175,6 +176,7 @@ async function pollSweep(): Promise<void> {
 
   try {
     await deliverToSessions(getActiveSessions());
+    // eslint-disable-next-line no-catch-all/no-catch-all -- sweep poll logs and retries on the next tick
   } catch (err) {
     log.error('Sweep delivery poll error', { err });
   }
@@ -223,6 +225,7 @@ async function drainSession(session: Session): Promise<void> {
   try {
     outDb = openOutboundDb(agentGroup.id, session.id);
     inDb = openInboundDb(agentGroup.id, session.id);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- a session may not have materialized its DBs yet; later polls retry
   } catch {
     return; // DBs might not exist yet
   }
@@ -286,6 +289,7 @@ async function drainSession(session: Session): Promise<void> {
         if (msg.kind !== 'system' && msg.kind !== 'task_log' && msg.channel_type !== 'agent') {
           pauseTypingRefreshAfterDelivery(session.id);
         }
+        // eslint-disable-next-line no-catch-all/no-catch-all -- per-message retry/drop accounting is the delivery failure contract
       } catch (err) {
         const attempts = (deliveryAttempts.get(msg.id) ?? 0) + 1;
         deliveryAttempts.set(msg.id, attempts);
@@ -361,6 +365,7 @@ export async function deliverMessage(
       const series = session.thread_id.slice(`${TASKS_SYSTEM_THREAD_ID}:`.length);
       try {
         appendRunLog(session.agent_group_id, series, typeof content.text === 'string' ? content.text : '');
+        // eslint-disable-next-line no-catch-all/no-catch-all -- auxiliary run-log projection must not duplicate an already-delivered message
       } catch (err) {
         log.warn('Failed to append task run log', { id: msg.id, sessionId: session.id, err });
       }
@@ -498,7 +503,8 @@ function originatingChoiceUser(
   let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(row.content) as Record<string, unknown>;
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return null;
   }
   if (parsed.type === 'choice_response' && typeof parsed.interaction_id === 'string') {

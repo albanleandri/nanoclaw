@@ -19,6 +19,7 @@ function read(): CircuitBreakerState | null {
   try {
     const raw = fs.readFileSync(CB_PATH, 'utf-8');
     return JSON.parse(raw) as CircuitBreakerState;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- missing, unreadable, or malformed crash state means no usable prior state
   } catch {
     return null;
   }
@@ -40,8 +41,8 @@ export function resetCircuitBreaker(): void {
   try {
     fs.unlinkSync(CB_PATH);
     log.info('Circuit breaker reset on clean shutdown');
-  } catch {
-    // Missing state file is fine on first clean shutdown.
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 }
 

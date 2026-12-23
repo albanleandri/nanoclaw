@@ -184,6 +184,7 @@ async function sweep(): Promise<void> {
 
   try {
     ensureEgressNetwork();
+    // eslint-disable-next-line no-catch-all/no-catch-all -- periodic re-heal failure is logged and retried on the next sweep
   } catch (err) {
     log.error('Egress lockdown re-heal failed', { err });
   }
@@ -205,6 +206,7 @@ async function sweep(): Promise<void> {
     for (const session of sessions) {
       await sweepSession(session);
     }
+    // eslint-disable-next-line no-catch-all/no-catch-all -- the host sweep loop must survive and re-arm after a failed tick
   } catch (err) {
     log.error('Host sweep error', { err });
   }
@@ -251,12 +253,14 @@ async function sweepSession(session: Session): Promise<void> {
   let outDb: Database.Database | null = null;
   try {
     inDb = openInboundDb(agentGroup.id, session.id);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- incomplete/deleted session state is skipped until the next reconciliation
   } catch {
     return;
   }
 
   try {
     outDb = openOutboundDb(agentGroup.id, session.id);
+    // eslint-disable-next-line no-catch-all/no-catch-all -- outbound DB legitimately does not exist before first container start
   } catch {
     // outbound.db might not exist yet (container hasn't started)
   }
@@ -340,6 +344,7 @@ function heartbeatMtimeMs(agentGroupId: string, sessionId: string): number {
   const hbPath = heartbeatPath(agentGroupId, sessionId);
   try {
     return fs.statSync(hbPath).mtimeMs;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- missing/unreadable heartbeat is represented as no heartbeat
   } catch {
     return 0;
   }
@@ -463,6 +468,7 @@ function resetStuckProcessingRows(
     if (cleared > 0) {
       log.info('Cleared orphan processing claims', { sessionId: session.id, cleared, reason });
     }
+    // eslint-disable-next-line no-catch-all/no-catch-all -- claim cleanup is repair work and cannot replace the primary sweep outcome
   } catch (err) {
     log.warn('Failed to clear orphan processing claims', { sessionId: session.id, err });
   } finally {

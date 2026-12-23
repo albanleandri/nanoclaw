@@ -14,7 +14,8 @@ function matcherIncludesBash(matcher: unknown): boolean {
   if (typeof matcher !== 'string') return false;
   try {
     return new RegExp(matcher).test('Bash');
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return false;
   }
 }

@@ -153,6 +153,7 @@ export async function requestSenderApproval(input: RequestSenderApprovalInput): 
       messagingGroupId,
       agentGroupId,
     });
+    // eslint-disable-next-line no-catch-all/no-catch-all -- pending approval remains durable for operator inspection when card delivery fails
   } catch (err) {
     log.error('Unknown-sender approval card delivery failed', {
       approvalId,
@@ -222,6 +223,7 @@ export async function declineAndNotify(input: DeclineAndNotifyInput): Promise<vo
     input.declineText ?? `I'm ${ownerDisplayName() ?? 'my owner'}'s personal agent — I can't help you directly.`;
   try {
     await adapter.deliver(event.channelType, event.platformId, null, 'chat-sdk', JSON.stringify({ text: declineText }));
+    // eslint-disable-next-line no-catch-all/no-catch-all -- decline notification is best-effort and owner escalation still proceeds
   } catch (err) {
     log.warn('decline_notify: decline delivery failed', { messagingGroupId, err });
   }
@@ -252,6 +254,7 @@ export async function declineAndNotify(input: DeclineAndNotifyInput): Promise<vo
       senderIdentity,
       notified: target.userId,
     });
+    // eslint-disable-next-line no-catch-all/no-catch-all -- owner FYI failure is logged after the access decision is already enforced
   } catch (err) {
     log.error('decline_notify: owner FYI delivery failed', { messagingGroupId, err });
   }

@@ -33,7 +33,8 @@ export function gateCommand(content: string, userId: string | null, agentGroupId
   try {
     const parsed = JSON.parse(content);
     text = (parsed.text || '').trim();
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     text = content.trim();
   }
 

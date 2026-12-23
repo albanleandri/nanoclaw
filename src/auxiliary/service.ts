@@ -64,6 +64,7 @@ export async function executeAuxiliaryInvocation(input: {
       providerProfileId: executed.providerProfileId ?? resolution.runtime.endpointProfileId,
       model: executed.model ?? resolution.runtime.model,
     };
+    // eslint-disable-next-line no-catch-all/no-catch-all -- executor failures are deliberately converted into the durable result contract
   } catch (error) {
     // The durable service boundary classifies executor failures into its result contract.
     result = {

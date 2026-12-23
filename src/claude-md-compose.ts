@@ -150,8 +150,8 @@ export function migrateGroupsToClaudeLocal(): void {
       fs.lstatSync(oldGlobalLink);
       fs.unlinkSync(oldGlobalLink);
       actions.push(`${entry.name}/.claude-global.md removed`);
-    } catch {
-      /* already gone */
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
 
     const claudeMd = path.join(groupDir, 'CLAUDE.md');

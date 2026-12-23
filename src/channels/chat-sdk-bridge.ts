@@ -352,8 +352,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
     if (message.attachments && message.attachments.length > 0) {
       const enriched = [];
       for (const att of message.attachments) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const entry: Record<string, any> = {
+        const entry: Record<string, unknown> = {
           type: att.type,
           name: att.name,
           mimeType: att.mimeType,
@@ -365,6 +364,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
           try {
             const buffer = await att.fetchData();
             entry.data = buffer.toString('base64');
+            // eslint-disable-next-line no-catch-all/no-catch-all -- one failed attachment must not discard the rest of the inbound message
           } catch (err) {
             log.warn('Failed to download attachment', { type: att.type, err });
           }
@@ -458,7 +458,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
         log.info('Inbound DM received', {
           adapter: adapter.name,
           channelId,
-          sender: (message.author as any)?.fullName ?? (message.author as any)?.userId ?? 'unknown',
+          sender: message.author.fullName || message.author.userId || 'unknown',
           threadId: thread.id,
         });
         await setupConfig.onInbound(channelId, thread.id, await messageToInbound(message, true, false));
@@ -517,6 +517,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
               await adapter.editMessage(event.threadId, event.messageId, {
                 markdown: formatSelectedQuestionMarkdown(title, selectedLabel),
               });
+              // eslint-disable-next-line no-catch-all/no-catch-all -- the response is durable even if the cosmetic card edit fails
             } catch (err) {
               log.warn('Failed to update card after multi-select completion', { err });
             }
@@ -544,6 +545,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
               options,
             );
             await adapter.editMessage(event.threadId, event.messageId, { card });
+            // eslint-disable-next-line no-catch-all/no-catch-all -- selection state remains valid when the cosmetic card edit fails
           } catch (err) {
             log.warn('Failed to update multi-select card after action', { err });
           }
@@ -565,6 +567,7 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
           await adapter.editMessage(tid, event.messageId, {
             markdown: `${title}\n\n${selectedLabel}${byLine}`,
           });
+          // eslint-disable-next-line no-catch-all/no-catch-all -- the action is already accepted; card editing is best-effort
         } catch (err) {
           log.warn('Failed to update card after action', { err });
         }
@@ -943,7 +946,8 @@ async function handleForwardedEvent(
   let event: { type: string; data: Record<string, unknown> };
   try {
     event = JSON.parse(body);
-  } catch {
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
     return;
   }
 
@@ -999,6 +1003,7 @@ async function handleForwardedEvent(
             },
           }),
         });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- interaction was acknowledged by the platform; logging is the only safe fallback
       } catch (err) {
         log.error('Failed to update interaction', { err });
       }

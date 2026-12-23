@@ -127,6 +127,7 @@ async function handleWizardResponse(questionId: string, selectedOption: string):
     const advanced = advanceWizard(wizard.id, next);
     await sendStepQuestion(advanced, next);
     return true;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- wizard failure is persisted and converted into a user-visible terminal response
   } catch (err) {
     markWizardFailed(wizard.id);
     log.error('Screen-market guided wizard failed', { wizardId: wizard.id, questionId, err });
@@ -153,6 +154,7 @@ if (SCREEN_MARKET_GUIDED_HOST) {
     });
     try {
       await sendStepQuestion(wizard, 'market_cap');
+      // eslint-disable-next-line no-catch-all/no-catch-all -- startup failure is persisted and reported through the originating channel
     } catch (err) {
       markWizardFailed(wizard.id);
       log.error('Failed to start screen-market guided wizard', { wizardId: wizard.id, err });

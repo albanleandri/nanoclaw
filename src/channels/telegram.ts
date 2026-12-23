@@ -29,6 +29,7 @@ async function withRetry<T>(fn: () => Promise<T>, label: string, maxAttempts = 5
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await fn();
+      // eslint-disable-next-line no-catch-all/no-catch-all -- bounded startup retry always rethrows the final failure below
     } catch (err) {
       lastErr = err;
       if (attempt === maxAttempts) break;
@@ -40,13 +41,18 @@ async function withRetry<T>(fn: () => Promise<T>, label: string, maxAttempts = 5
   throw lastErr;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function extractReplyContext(raw: Record<string, any>): ReplyContext | null {
-  if (!raw.reply_to_message) return null;
+function extractReplyContext(raw: Record<string, unknown>): ReplyContext | null {
   const reply = raw.reply_to_message;
+  if (!reply || typeof reply !== 'object') return null;
+  const record = reply as Record<string, unknown>;
+  const from = record.from && typeof record.from === 'object' ? (record.from as Record<string, unknown>) : undefined;
   return {
-    text: reply.text || reply.caption || '',
-    sender: reply.from?.first_name || reply.from?.username || 'Unknown',
+    text:
+      (typeof record.text === 'string' ? record.text : undefined) ??
+      (typeof record.caption === 'string' ? record.caption : ''),
+    sender:
+      (typeof from?.first_name === 'string' ? from.first_name : undefined) ??
+      (typeof from?.username === 'string' ? from.username : 'Unknown'),
   };
 }
 
@@ -56,6 +62,7 @@ async function fetchBotUsername(token: string): Promise<string | null> {
     const res = await fetch(`https://api.telegram.org/bot${token}/getMe`);
     const json = (await res.json()) as { ok: boolean; result?: { username?: string } };
     return json.ok ? (json.result?.username ?? null) : null;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- bot-name discovery is optional and setup can continue without it
   } catch (err) {
     log.warn('Telegram getMe failed', { err });
     return null;
@@ -107,6 +114,7 @@ async function sendPairingConfirmation(token: string, platformId: string): Promi
     if (!res.ok) {
       log.warn('Telegram pairing confirmation non-OK', { status: res.status });
     }
+    // eslint-disable-next-line no-catch-all/no-catch-all -- pairing is already committed before this best-effort confirmation
   } catch (err) {
     log.warn('Telegram pairing confirmation failed', { err });
   }
@@ -203,6 +211,7 @@ function createPairingInterceptor(
       });
 
       await sendPairingConfirmation(token, platformId);
+      // eslint-disable-next-line no-catch-all/no-catch-all -- interceptor intentionally fails open so normal Telegram traffic still routes
     } catch (err) {
       log.error('Telegram pairing interceptor error', { err });
       // Fail open: pass through so a pairing bug doesn't break normal traffic.
@@ -263,6 +272,7 @@ function createTelegramChannelAdapter(options: {
         });
         const data = (await res.json()) as { ok?: boolean; result?: { title?: string } };
         return data.ok ? (data.result?.title ?? null) : null;
+        // eslint-disable-next-line no-catch-all/no-catch-all -- channel-name lookup is optional metadata
       } catch {
         return null;
       }

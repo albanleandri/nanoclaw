@@ -38,7 +38,8 @@ function backfill(row: LegacyRow): {
   if (row.trigger_rules) {
     try {
       parsed = JSON.parse(row.trigger_rules) as Record<string, unknown>;
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
       // Invalid JSON falls through to conservative defaults.
     }
   }

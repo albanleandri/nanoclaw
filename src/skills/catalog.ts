@@ -61,6 +61,7 @@ export function discoverSkillCatalog(projectRoot: string): Map<string, SkillCata
           hash: hashSkillDirectory(skillDir),
           manifest,
         });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- broken skill discovery fails closed by recording an unavailable catalog entry
       } catch (error) {
         entries.set(dirent.name, {
           name: dirent.name,

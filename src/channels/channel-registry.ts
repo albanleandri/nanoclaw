@@ -91,6 +91,7 @@ export async function initChannelAdapters(setupFn: (adapter: ChannelAdapter) => 
       activeAdapters.set(adapter.channelType, adapter);
       activeRegistrations.add(name);
       log.info('Channel adapter started', { channel: name, type: adapter.channelType });
+      // eslint-disable-next-line no-catch-all/no-catch-all -- one optional adapter must not prevent other channels from starting
     } catch (err) {
       log.error('Failed to start channel adapter', { channel: name, err });
     }
@@ -103,6 +104,7 @@ export async function teardownChannelAdapters(): Promise<void> {
     try {
       await adapter.teardown();
       log.info('Channel adapter stopped', { channel: name });
+      // eslint-disable-next-line no-catch-all/no-catch-all -- shutdown must continue through every active adapter
     } catch (err) {
       log.error('Failed to stop channel adapter', { channel: name, err });
     }
