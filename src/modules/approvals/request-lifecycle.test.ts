@@ -101,6 +101,30 @@ describe('approval request lifecycle', () => {
 
     expect(getPendingApprovalsByAction('test_missing_adapter')).toEqual([]);
   });
+
+  it('requests a vertical approval keyboard', async () => {
+    let delivered: Record<string, unknown> | undefined;
+    setDeliveryAdapter({
+      async deliver(_channelType, _platformId, _threadId, _kind, content) {
+        delivered = JSON.parse(content as string) as Record<string, unknown>;
+      },
+    });
+
+    await requestApproval({
+      session: createSessionResult(),
+      agentName: 'Agent',
+      action: 'test_vertical_layout',
+      payload: {},
+      title: 'Test',
+      question: 'Proceed?',
+    });
+
+    expect(delivered).toMatchObject({
+      type: 'ask_question',
+      layout: 'vertical',
+      options: [{ value: 'approve' }, { value: 'reject' }],
+    });
+  });
 });
 
 function createSessionResult() {

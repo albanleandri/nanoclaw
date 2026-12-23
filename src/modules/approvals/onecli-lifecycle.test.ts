@@ -51,7 +51,9 @@ describe('OneCLI approval lifecycle', () => {
         _kind: string,
         content: string,
       ) {
-        approvalId = JSON.parse(content).questionId as string;
+        const approvalCard = JSON.parse(content) as { questionId: string; layout?: string };
+        approvalId = approvalCard.questionId;
+        expect(approvalCard.layout).toBe('vertical');
         expect(getPendingApproval(approvalId)?.status).toBe('pending');
         throw new Error('platform unavailable');
       },

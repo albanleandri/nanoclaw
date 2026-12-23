@@ -388,6 +388,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
           title,
           question: 'Which agent should handle this channel?',
           options,
+          layout: 'vertical',
         }),
       );
     } catch (err) {

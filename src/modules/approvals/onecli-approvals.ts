@@ -214,6 +214,7 @@ export async function handleOneCLIApprovalRequest(
         title: onecliTitle,
         question,
         options: onecliOptions,
+        layout: 'vertical',
       }),
     );
     if (platformMessageId) {

@@ -168,6 +168,7 @@ describe('unknown-sender request_approval flow', () => {
     expect(kind).toBe('chat-sdk');
     const payload = JSON.parse(content as string);
     expect(payload.type).toBe('ask_question');
+    expect(payload.layout).toBe('vertical');
     expect(payload.questionId).toMatch(/^nsa-/);
     const { AGENT_ACCESS_SCOPE_WARNING } = await import('./channel-approval.js');
     expect(payload.question).toContain(AGENT_ACCESS_SCOPE_WARNING);

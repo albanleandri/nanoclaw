@@ -259,6 +259,7 @@ export async function requestApproval(opts: RequestApprovalOptions): Promise<voi
         title,
         question,
         options: APPROVAL_OPTIONS,
+        layout: 'vertical',
       }),
     );
   } catch (err) {

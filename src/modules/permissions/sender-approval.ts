@@ -143,6 +143,7 @@ export async function requestSenderApproval(input: RequestSenderApprovalInput): 
         title,
         question,
         options,
+        layout: 'vertical',
       }),
     );
     log.info('Unknown-sender approval card delivered', {

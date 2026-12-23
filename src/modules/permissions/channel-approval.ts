@@ -242,6 +242,7 @@ export async function requestChannelApproval(input: RequestChannelApprovalInput)
         title,
         question,
         options,
+        layout: 'vertical',
       }),
     );
     log.info('Channel registration card delivered', {
