@@ -626,6 +626,13 @@ first fire and reused for every recurrence. The `openai-protocol-loop`
 scheduling/schedule-action.ts`) creates a per-series session the same way, so
 a protocol-loop-scheduled task gets the identical isolation.
 
+New and updated cron expressions are validated strictly. Recurrence advancement
+also has a bounded compatibility reader for duplicate-value and leading-step
+forms accepted by the older parser, so an upgrade does not strand an existing
+series. Changing a live series' recurrence without an explicit
+`--process-after` recomputes its next fire from the new cron grid; repeating the
+same recurrence preserves a manually chosen next fire.
+
 **Script gate.** `create --script` attaches a pre-task bash script that runs
 _before_ the agent wakes (`container/agent-runner/src/scheduling/
 task-script.ts`): 30s timeout, 1MB output cap, and its last stdout line must be
@@ -647,6 +654,10 @@ streak from occurrence history — no separate counter — and
 (2, 4, 8, …, capped at 60 minutes). After 8 consecutive failures the series is
 re-armed `paused` instead, with a host-written line in its run log explaining
 why; `ncl tasks resume <id>` revives it once the script is fixed.
+If the persisted cron expression itself cannot be read, recurrence advancement
+atomically retires the completed occurrence, creates one paused replacement,
+and writes the repair/resume command to the run log. This prevents the same bad
+row from throwing on every host sweep.
 
 **One-door delivery.** A task fire has no chat attached, so `<message>` blocks
 and bare final text are inert there. Every task prompt gets the delivery

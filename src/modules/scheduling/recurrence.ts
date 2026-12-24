@@ -12,13 +12,12 @@
  * PR #8, the install skill re-fills the marker on install.
  */
 import type Database from 'better-sqlite3';
-import { CronExpressionParser } from 'cron-parser';
-
 import { TIMEZONE } from '../../config.js';
 import { getRetryableTaskErrorAcks } from '../../db/session-db.js';
 import { log } from '../../log.js';
 import type { Session } from '../../types.js';
 import { getCompletedRecurring, rearmRecurrence, trailingFailedRuns } from './db.js';
+import { parseCronExpression } from './cron.js';
 import { appendRunLog } from './run-log.js';
 
 // Consecutive failed runs (the series' trailing FAILED occurrences — derived
@@ -73,16 +72,34 @@ export async function handleRecurrence(
 
   for (const msg of recurring) {
     try {
+      const newId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       // Interpret the cron expression in the user's timezone. v1 did this
       // (src/v1/task-scheduler.ts:20-49); without it, a task written "0 9 * * *"
       // by an agent running in a user's local TZ fires at 09:00 UTC instead of
       // 09:00 user-local.
-      const interval = CronExpressionParser.parse(msg.recurrence, { tz: TIMEZONE });
+      let interval;
+      try {
+        interval = parseCronExpression(msg.recurrence, { tz: TIMEZONE });
+        // eslint-disable-next-line no-catch-all/no-catch-all -- persisted legacy data can be invalid; pause only that series
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        rearmRecurrence(inDb, msg, newId, new Date().toISOString(), 'paused');
+        appendHostTaskNote(
+          session.agent_group_id,
+          msg.series_id,
+          `auto-paused: the schedule \`${msg.recurrence}\` cannot be read (${reason}) (host); fix it with \`ncl tasks update --id ${msg.series_id} --recurrence "<cron>"\`, then \`ncl tasks resume ${msg.series_id}\``,
+        );
+        log.error('Task series auto-paused: schedule cannot be read', {
+          messageId: msg.id,
+          seriesId: msg.series_id,
+          recurrence: msg.recurrence,
+          reason,
+        });
+        continue;
+      }
       const cronNext = interval.next().toDate();
       // getCompletedRecurring only ever returns task rows now (RecurringMessage
       // no longer carries `kind` — see db.ts), so the id prefix is always 'task'.
-      const newId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
       const failedRuns = trailingFailedRuns(inDb, msg.series_id ?? msg.id);
       // Cause of THIS occurrence (the streak behind it can be mixed). Set only
       // when the occurrence being re-armed is itself a failure.

@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
-import { buildOpenCodeConfig } from './opencode.js';
+import { buildOpenCodeConfig, preventOpenCodePluginInstall } from './opencode.js';
 
 const ENV_KEYS = [
   'OPENCODE_PROVIDER',
@@ -79,6 +82,37 @@ describe('buildOpenCodeConfig provider transport', () => {
     const config = buildOpenCodeConfig({});
     const entry = (config.provider as Record<string, Record<string, unknown>>).openai;
     expect(entry.npm).toBe('@ai-sdk/openai-compatible');
+  });
+});
+
+describe('preventOpenCodePluginInstall', () => {
+  it('creates a missing global config folder read-only and leaves its parent writable', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-config-'));
+    try {
+      const home = path.join(root, 'home');
+      preventOpenCodePluginInstall({ HOME: home }, root);
+      const folderMode = fs.statSync(path.join(home, '.config', 'opencode')).mode & 0o777;
+      const parentMode = fs.statSync(path.join(home, '.config')).mode & 0o777;
+      expect(folderMode).toBe(0o555 & ~process.umask());
+      expect(parentMode & 0o200).toBe(0o200);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves an existing config folder and its contents alone', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-config-'));
+    try {
+      const folder = path.join(root, 'home', '.config', 'opencode');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'opencode.json'), '{}');
+      const originalMode = fs.statSync(folder).mode & 0o777;
+      preventOpenCodePluginInstall({ HOME: path.join(root, 'home') }, root);
+      expect(fs.statSync(folder).mode & 0o777).toBe(originalMode);
+      expect(fs.readFileSync(path.join(folder, 'opencode.json'), 'utf8')).toBe('{}');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

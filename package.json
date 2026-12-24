@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.34.9",
   "pnpm": {
     "overrides": {
-      "cross-spawn@>=7.0.0 <7.1.1": "7.1.1",
+      "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
       "vite@>=8.0.0 <=8.1.5": "8.1.6"
     }
   },

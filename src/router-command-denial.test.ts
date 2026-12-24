@@ -8,6 +8,7 @@ import {
   createAgentGroup,
   createMessagingGroup,
   createMessagingGroupAgent,
+  getDb,
   initTestDb,
   runMigrations,
 } from './db/index.js';
@@ -108,5 +109,25 @@ describe('router command denial delivery', () => {
     const rowCount = (outbound.prepare('SELECT COUNT(*) AS count FROM messages_out').get() as { count: number }).count;
     outbound.close();
     expect(rowCount).toBe(0);
+  });
+
+  it('silently drops a denied admin command when the agent was not addressed', async () => {
+    getDb()
+      .prepare("UPDATE messaging_group_agents SET engage_pattern = '^@agent', ignored_message_policy = 'accumulate'")
+      .run();
+
+    await routeInbound({
+      channelType: 'discord',
+      platformId: 'channel-1',
+      threadId: null,
+      message: {
+        id: 'msg-not-addressed',
+        kind: 'chat',
+        content: JSON.stringify({ text: '/clear' }),
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    expect(deliver).not.toHaveBeenCalled();
   });
 });

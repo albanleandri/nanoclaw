@@ -1,5 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
-import { existsSync } from 'fs';
+import fs, { existsSync } from 'fs';
+import os from 'os';
+import path from 'path';
 import { pathToFileURL } from 'url';
 
 import type { FilePartInput, OpencodeClient } from '@opencode-ai/sdk';
@@ -15,6 +17,24 @@ import { getAllDestinations } from '../destinations.js';
 
 function log(msg: string): void {
   console.error(`[opencode-provider] ${msg}`);
+}
+
+// OpenCode installs its plugin package into a writable global config folder and
+// blocks its event loop while it does. Creating a missing folder read-only
+// suppresses that startup install without modifying an existing config tree.
+export function preventOpenCodePluginInstall(serverEnv: NodeJS.ProcessEnv, serverCwd: string): void {
+  try {
+    const home = serverEnv.HOME || os.homedir();
+    const configHome = serverEnv.XDG_CONFIG_HOME || path.join(home, '.config');
+    const configFolder = path.resolve(serverCwd, configHome, 'opencode');
+    fs.mkdirSync(path.dirname(configFolder), { recursive: true });
+    fs.mkdirSync(configFolder, { mode: 0o555 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return;
+    log(
+      `Could not create the OpenCode config folder read-only: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 // The input modalities OpenCode's config schema accepts on a model entry
@@ -70,11 +90,13 @@ function spawnOpencodeServer(
   return new Promise((resolve, reject) => {
     const hostname = '127.0.0.1';
     const port = 4096;
+    const serverEnv = {
+      ...process.env,
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+    };
+    preventOpenCodePluginInstall(serverEnv, process.cwd());
     const proc = spawn('opencode', ['serve', `--hostname=${hostname}`, `--port=${port}`], {
-      env: {
-        ...process.env,
-        OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
-      },
+      env: serverEnv,
       detached: true,
     });
 

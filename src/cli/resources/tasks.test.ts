@@ -508,6 +508,59 @@ describe('tasks CLI resource', () => {
     expect(firstRun.getTime()).toBeGreaterThan(Date.now());
   });
 
+  it('changing a recurrence without --process-after repairs the next run onto the new cron grid', async () => {
+    const created = await dispatch(
+      { id: 'repair-create', command: 'tasks-create', args: { prompt: 'x', recurrence: '0 9 * * *' } },
+      agentCtx('ag-1', 'chat-1'),
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const { series_id, session_id } = created.data as { series_id: string; session_id: string };
+
+    const updated = await dispatch(
+      { id: 'repair-update', command: 'tasks-update', args: { id: series_id, recurrence: '0 10 * * *' } },
+      agentCtx('ag-1', 'chat-1'),
+    );
+    expect(updated.ok).toBe(true);
+
+    const db = new Database(inboundDbPath('ag-1', session_id), { readonly: true });
+    const row = db
+      .prepare("SELECT process_after, recurrence FROM messages_in WHERE series_id = ? AND status = 'pending'")
+      .get(series_id) as { process_after: string; recurrence: string };
+    db.close();
+    expect(row.recurrence).toBe('0 10 * * *');
+    expect(new Date(row.process_after).getUTCHours()).toBe(10);
+    expect(Date.parse(row.process_after)).toBeGreaterThan(Date.now());
+  });
+
+  it('keeps a manually chosen next run when the recurrence is unchanged', async () => {
+    const manual = '2999-01-01T12:34:00.000Z';
+    const created = await dispatch(
+      {
+        id: 'preserve-create',
+        command: 'tasks-create',
+        args: { prompt: 'x', recurrence: '0 9 * * *', process_after: manual },
+      },
+      agentCtx('ag-1', 'chat-1'),
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const { series_id, session_id } = created.data as { series_id: string; session_id: string };
+
+    const updated = await dispatch(
+      { id: 'preserve-update', command: 'tasks-update', args: { id: series_id, recurrence: '0 9 * * *' } },
+      agentCtx('ag-1', 'chat-1'),
+    );
+    expect(updated.ok).toBe(true);
+
+    const db = new Database(inboundDbPath('ag-1', session_id), { readonly: true });
+    const row = db
+      .prepare("SELECT process_after FROM messages_in WHERE series_id = ? AND status = 'pending'")
+      .get(series_id) as { process_after: string };
+    db.close();
+    expect(row.process_after).toBe(manual);
+  });
+
   it('one-shot create still requires --process-after (nothing to derive it from)', async () => {
     const r = await dispatch(
       { id: 'os', command: 'tasks-create', args: { prompt: 'x', name: 'once' } },

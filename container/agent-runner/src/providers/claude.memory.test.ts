@@ -41,6 +41,19 @@ describe('Claude neutral-memory SessionStart hook', () => {
     expect(renders).toBe(0);
   });
 
+  it('keeps startup memory within the hook cap with a visible truncation notice', async () => {
+    const context = `<nanoclaw_memory generated_at="now">\n\n${'x'.repeat(12_000)}\n\n</nanoclaw_memory>`;
+    const hook = createMemorySessionStartHook(() => context);
+    const result = await hook(input('startup'), undefined, { signal: new AbortController().signal });
+    const additionalContext = (result as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput
+      .additionalContext;
+
+    expect(additionalContext.length).toBeLessThanOrEqual(9_800);
+    expect(additionalContext).toContain('Startup memory truncated');
+    expect(additionalContext).toStartWith('<nanoclaw_memory');
+    expect(additionalContext).toEndWith('</nanoclaw_memory>');
+  });
+
   it('backs up delivery in the system append for new sessions but not resumes', () => {
     let renders = 0;
     const memory = {

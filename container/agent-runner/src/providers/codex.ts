@@ -219,10 +219,25 @@ async function* runOneTurn(
   startTurn: typeof startCodexTurn,
 ): AsyncGenerator<ProviderEvent> {
   const state: { error: Error | null } = { error: null };
-  let resultText = '';
+  let answerText: string | null = null;
   let turnDone = false;
   let turnId: string | null = null;
   let usage: ProviderUsage | undefined;
+
+  // Match Codex's turn summary: only a completed final or unphased message is
+  // an answer. Deltas may be unfinished, and commentary is progress only.
+  const rememberAnswer = (item: unknown): void => {
+    if (!item || typeof item !== 'object') return;
+    const { type, phase, text } = item as { type?: unknown; phase?: unknown; text?: unknown };
+    if (
+      type === 'agentMessage' &&
+      (phase == null || phase === 'final_answer') &&
+      typeof text === 'string' &&
+      text.trim()
+    ) {
+      answerText = text;
+    }
+  };
 
   // A finished turn can no longer absorb steered input: codex's turn/steer
   // against a completed turn resolves as a no-op, so a follow-up routed there
@@ -247,6 +262,13 @@ async function* runOneTurn(
     const params = n.params ?? {};
     buffer.push({ type: 'activity' });
 
+    // Codex streams spawned sub-agent threads on the same connection. Their
+    // work counts as liveness, but must not fill, retarget, or end this turn.
+    if (typeof params.threadId === 'string' && params.threadId !== threadId) {
+      kick();
+      return;
+    }
+
     switch (method) {
       case 'thread/started': {
         const thread = params.thread as { id?: string } | undefined;
@@ -264,14 +286,8 @@ async function* runOneTurn(
         }
         break;
       }
-      case 'item/agentMessage/delta': {
-        const delta = params.delta as string | undefined;
-        if (delta) resultText += delta;
-        break;
-      }
       case 'item/completed': {
-        const item = params.item as { type?: string; text?: string } | undefined;
-        if (item?.type === 'agentMessage' && item.text) resultText = item.text;
+        rememberAnswer(params.item);
         break;
       }
       case 'thread/status/changed': {
@@ -282,6 +298,10 @@ async function* runOneTurn(
       case 'error': {
         const err = params.error as { message?: string; additionalDetails?: string | null } | undefined;
         const msg = [err?.message, err?.additionalDetails].filter(Boolean).join(': ') || 'Codex turn failed';
+        if (params.willRetry === true) {
+          buffer.push({ type: 'progress', message: `Codex retrying: ${msg}` });
+          break;
+        }
         state.error = new Error(msg);
         finishTurn();
         break;
@@ -289,20 +309,21 @@ async function* runOneTurn(
       case 'turn/completed': {
         const turn = params.turn as
           | {
+              status?: unknown;
               error?: { message?: string; additionalDetails?: string | null } | null;
               items?: unknown[];
               usage?: unknown;
             }
           | undefined;
         usage = normalizeProviderUsage(turn?.usage);
-        const agentMessage = turn?.items
-          ?.filter((item): item is { type: string; text?: string } => typeof item === 'object' && item !== null)
-          .find((item) => item.type === 'agentMessage' && item.text);
-        if (agentMessage?.text) resultText = agentMessage.text;
         if (turn?.error) {
           const msg =
             [turn.error.message, turn.error.additionalDetails].filter(Boolean).join(': ') || 'Codex turn failed';
           state.error = new Error(msg);
+        } else if (turn?.status !== 'completed') {
+          state.error = new Error(turn?.status === 'interrupted' ? 'Codex turn interrupted' : 'Codex turn failed');
+        } else {
+          for (const item of turn.items ?? []) rememberAnswer(item);
         }
         finishTurn();
         break;
@@ -373,7 +394,7 @@ async function* runOneTurn(
       throw state.error;
     }
 
-    yield { type: 'result', text: resultText || null, usage };
+    yield { type: 'result', text: answerText, usage };
   } finally {
     clearTimeout(timer);
     clearActiveTurn();

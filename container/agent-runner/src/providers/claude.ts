@@ -334,7 +334,7 @@ export function createMemorySessionStartHook(render: () => string): HookCallback
   return async (input) => {
     const sessionStart = input as SessionStartHookInput;
     if (sessionStart.source === 'resume') return {};
-    const additionalContext = render();
+    const additionalContext = boundClaudeSessionStartMemory(render());
     if (!additionalContext) return {};
     return {
       hookSpecificOutput: {
@@ -343,6 +343,40 @@ export function createMemorySessionStartHook(render: () => string): HookCallback
       },
     };
   };
+}
+
+// Claude's SessionStart additionalContext is capped at 10,000 characters.
+// Leave headroom for SDK framing and retain a well-formed memory envelope.
+export const CLAUDE_SESSION_START_MEMORY_MAX_CHARS = 9_800;
+
+function safePrefix(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  let end = Math.max(0, maxLength);
+  const code = value.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return value.slice(0, end);
+}
+
+export function boundClaudeSessionStartMemory(
+  context: string,
+  maxLength = CLAUDE_SESSION_START_MEMORY_MAX_CHARS,
+): string {
+  if (context.length <= maxLength) return context;
+
+  const notice =
+    '[Startup memory truncated to fit the Claude SessionStart hook limit; read the memory files for omitted content.]';
+  const closingTag = '</nanoclaw_memory>';
+  const openEnd = context.startsWith('<nanoclaw_memory') ? context.indexOf('>') : -1;
+  const closingStart = context.lastIndexOf(closingTag);
+  const structured = openEnd >= 0 && closingStart > openEnd;
+  const prefix = structured ? `${context.slice(0, openEnd + 1)}\n\n` : '';
+  const suffix = structured ? `\n\n${closingTag}` : '';
+  const bodyStart = structured ? openEnd + 1 : 0;
+  const bodyEnd = structured ? closingStart : context.length;
+  const separator = '\n\n';
+  const bodyBudget = Math.max(0, maxLength - prefix.length - notice.length - separator.length - suffix.length);
+  const body = safePrefix(context.slice(bodyStart, bodyEnd).trim(), bodyBudget);
+  return `${prefix}${notice}${separator}${body}${suffix}`;
 }
 
 /**

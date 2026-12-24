@@ -81,6 +81,24 @@ describe('CodexProvider', () => {
     expect(followUpAcked).toBe(false);
     expect(startedInputs).toEqual(['first', 'second']);
 
+    notify(server, {
+      method: 'turn/completed',
+      params: {
+        threadId: 'child-thread',
+        turn: { status: 'completed', items: [{ type: 'agentMessage', text: 'child result' }] },
+      },
+    });
+    notify(server, {
+      method: 'error',
+      params: {
+        threadId: 'thread-1',
+        willRetry: true,
+        error: { message: 'transient disconnect' },
+      },
+    });
+
+    expect(followUpAcked).toBe(false);
+
     completeTurn(server, 'second result');
     await waitFor(() => followUpAcked);
     await consumer;
@@ -98,8 +116,10 @@ function completeTurn(server: AppServer, text: string): void {
   notify(server, {
     method: 'turn/completed',
     params: {
+      threadId: 'thread-1',
       turn: {
-        items: [{ type: 'agentMessage', text }],
+        status: 'completed',
+        items: [{ type: 'agentMessage', phase: 'final_answer', text }],
       },
     },
   });

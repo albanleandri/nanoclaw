@@ -1021,9 +1021,9 @@ const INTERNAL_SPAN_RE = /<internal\b[\s\S]*?<\/internal>/gi;
 const OPEN_INTERNAL_RE = /<internal\b/i;
 const OPEN_MESSAGE_RE = /<message\b/;
 const TRAILING_HARNESS_TAGS_RE =
-  /(?:\s*<\/?(?:parameter|invoke|function_calls|function_results|dispatch)(?:\s+[^<>]*?)?\s*>)+\s*$/i;
+  /(?:\s*<\/?(?:parameter|invoke|function_calls|function_results|dispatch)(?:\s[^<>]*)?>)+\s*$/i;
 
-function stripHarnessTagArtifacts(text: string): string {
+export function stripHarnessTagArtifacts(text: string): string {
   return text.replace(TRAILING_HARNESS_TAGS_RE, '');
 }
 

@@ -140,6 +140,30 @@ function dmEvent(platformId: string, text = 'hello') {
 }
 
 describe('unknown-channel registration flow', () => {
+  it('does not upsert a user for unwired chatter when no name prompt matches', async () => {
+    const { routeInbound } = await import('../../router.js');
+    const { getDb } = await import('../../db/connection.js');
+
+    await routeInbound({
+      channelType: 'telegram',
+      platformId: 'chat-unwired-quiet',
+      threadId: null,
+      message: {
+        id: 'msg-unwired-chatter',
+        kind: 'chat',
+        content: JSON.stringify({ senderId: 'passerby', senderName: 'Passerby', text: 'just chatting' }),
+        timestamp: now(),
+        isMention: false,
+        isGroup: true,
+      },
+    });
+
+    const count = (
+      getDb().prepare("SELECT COUNT(*) AS c FROM users WHERE id = 'telegram:passerby'").get() as { c: number }
+    ).c;
+    expect(count).toBe(0);
+  });
+
   it('delivers an approval card on mention into an unwired group', async () => {
     const { routeInbound } = await import('../../router.js');
     await routeInbound(groupMention('chat-new'));

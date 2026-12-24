@@ -123,6 +123,40 @@ describe('handleRecurrence', () => {
     const count = (db.prepare(`SELECT COUNT(*) AS c FROM messages_in`).get() as { c: number }).c;
     expect(count).toBe(1);
   });
+
+  it.each(['0 9 * * 0,7', '0,*/15 * * * *', '/15 * * * *'])(
+    'keeps a legacy schedule running: %s',
+    async (recurrence) => {
+      const db = freshDb();
+      seedCompletedSeries(db, 'legacy-1', { recurrence });
+
+      await handleRecurrence(db, fakeSession());
+
+      const next = db
+        .prepare("SELECT status, recurrence FROM messages_in WHERE series_id = 'legacy-1' AND status = 'pending'")
+        .get() as { status: string; recurrence: string };
+      expect(next).toEqual({ status: 'pending', recurrence });
+    },
+  );
+
+  it('auto-pauses an unreadable persisted schedule exactly once and leaves an operator note', async () => {
+    const db = freshDb();
+    appendRunLogSpy.mockClear();
+    seedCompletedSeries(db, 'broken-1', { recurrence: 'not a cron' });
+
+    await handleRecurrence(db, fakeSession());
+    await handleRecurrence(db, fakeSession());
+
+    const rows = db
+      .prepare("SELECT status, recurrence FROM messages_in WHERE series_id = 'broken-1' ORDER BY seq")
+      .all() as Array<{ status: string; recurrence: string | null }>;
+    expect(rows).toEqual([
+      { status: 'completed', recurrence: null },
+      { status: 'paused', recurrence: 'not a cron' },
+    ]);
+    expect(appendRunLogSpy.mock.calls.at(-1)?.[2]).toContain('schedule `not a cron` cannot be read');
+    expect(appendRunLogSpy.mock.calls.at(-1)?.[2]).toContain('ncl tasks resume broken-1');
+  });
 });
 
 // Seeds `fails` consecutive FAILED task occurrences sharing one series_id —

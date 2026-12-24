@@ -37,6 +37,18 @@ user prompt before the provider response is known; resuming that failed session
 would otherwise let a later message revive the unanswered prompt and receive a
 stale answer.
 
+Before starting OpenCode, the runner creates a missing global
+`<config-home>/opencode` directory read-only. This suppresses OpenCode's
+background plugin-package install, which can otherwise block the first turn's
+event loop long enough to trip the silence watchdog. An existing config folder
+is left untouched.
+
+Codex app-server notifications are scoped to the parent thread before they can
+retarget or complete a turn; child-agent events count only as liveness. Native
+`willRetry` errors leave the turn open, and only a completed final/unphased
+agent message becomes NanoClaw's result (commentary and unfinished deltas do
+not).
+
 The runtime/model split is currently additive. Spawn still uses the compatibility provider fields, while the host resolves an `EffectiveRuntimeSelection` in shadow and verifies model, effort, profile, and state-key parity. Explicit runtime IDs are not yet persisted.
 
 ## Operator commands
@@ -171,11 +183,11 @@ returns only bounded, source-attributed, untrusted excerpts.
 
 Enabled neutral OKF memory uses an explicit provider delivery contract:
 
-| Runtime           | Delivery boundary                                              | Deliberately excluded            |
-| ----------------- | -------------------------------------------------------------- | -------------------------------- |
-| Claude            | New-session system append plus SDK `SessionStart`/compact hook | resume                           |
-| Codex             | app-server `thread/start`, including stale-thread replacement  | successful resume                |
-| OpenAI-compatible | once per logical request                                       | retry and tool-loop re-rendering |
+| Runtime           | Delivery boundary                                                     | Deliberately excluded            |
+| ----------------- | --------------------------------------------------------------------- | -------------------------------- |
+| Claude            | New-session system append plus capped SDK `SessionStart`/compact hook | resume                           |
+| Codex             | app-server `thread/start`, including stale-thread replacement         | successful resume                |
+| OpenAI-compatible | once per logical request                                              | retry and tool-loop re-rendering |
 
 The runner owns rendering and passes only a callback to adapters. Provider
 project-document composition consumes the same materialized session profile:
@@ -185,6 +197,10 @@ with instructions that reserve that file for standing policy and designate
 behavior. Provider creation fails closed when memory is enabled and an adapter
 has not declared a
 supported delivery mode. Rendered memory is context, not transcript state.
+Claude's hook payload is capped below the SDK's 10,000-character limit. When
+truncation is required, the runner puts a visible notice first and preserves a
+well-formed lower-trust memory envelope; the source memory files remain
+available for direct reads.
 
 ## Installing a native provider
 

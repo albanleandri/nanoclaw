@@ -463,6 +463,21 @@ function updateTaskCommand(args: Record<string, unknown>, ctx: CallerContext) {
   const script = normalizeNullableString(args.script);
   if (recurrence !== undefined) validateRecurrence(recurrence);
 
+  let fetched = false;
+  let live: TaskRow | undefined;
+  const liveRow = (): TaskRow | undefined => {
+    if (fetched) return live;
+    fetched = true;
+    for (const session of selectedSessions(args, ctx)) {
+      const row = withInbound(session, (db) => selectTask(db, id));
+      if (row) {
+        live = row;
+        break;
+      }
+    }
+    return live;
+  };
+
   // The frequency guard judges the series as it will be AFTER this update, not
   // as the caller happened to phrase it. Either field can strand an ungated
   // frequent series: raising the cadence, OR removing the gate script that
@@ -474,21 +489,6 @@ function updateTaskCommand(args: Record<string, unknown>, ctx: CallerContext) {
     // Read the live row at most once, and only for a field the caller did not
     // supply whose value can still change the verdict. Supplying both fields
     // (or setting a script, which exempts every cadence) needs no read at all.
-    let fetched = false;
-    let live: TaskRow | undefined;
-    const liveRow = (): TaskRow | undefined => {
-      if (fetched) return live;
-      fetched = true;
-      for (const session of selectedSessions(args, ctx)) {
-        const row = withInbound(session, (db) => selectTask(db, id));
-        if (row) {
-          live = row;
-          break;
-        }
-      }
-      return live;
-    };
-
     const rowScript = (): string | null => {
       const row = liveRow();
       return row ? parseContent(row.content).script : null;
@@ -504,7 +504,12 @@ function updateTaskCommand(args: Record<string, unknown>, ctx: CallerContext) {
     }
   }
 
-  if (recurrence !== undefined) update.recurrence = recurrence;
+  if (recurrence !== undefined) {
+    update.recurrence = recurrence;
+    if (recurrence && args.process_after === undefined && recurrence !== liveRow()?.recurrence) {
+      update.processAfter = firstRunIso(undefined, recurrence);
+    }
+  }
   if (script !== undefined) update.script = script;
   const fields = Object.keys(update);
   if (fields.length === 0) throw new Error('nothing to update');

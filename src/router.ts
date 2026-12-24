@@ -536,6 +536,8 @@ async function deliverToAgent(
       return;
     }
     if (gate.action === 'deny') {
+      // Nobody addressed the agent: a silently accumulated message gets no reply.
+      if (!wake) return;
       const deliveryAdapter = getChannelAdapter(deliveryAddr.channelType);
       if (!deliveryAdapter) {
         throw new Error(`No active adapter for denied command response: ${deliveryAddr.channelType}`);
