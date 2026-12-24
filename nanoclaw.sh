@@ -103,11 +103,11 @@ dim()     { use_ansi && printf '\033[2m%s\033[0m' "$1" || printf '%s' "$1"; }
 gray()    { use_ansi && printf '\033[90m%s\033[0m' "$1" || printf '%s' "$1"; }
 red()     { use_ansi && printf '\033[31m%s\033[0m' "$1" || printf '%s' "$1"; }
 bold()    { use_ansi && printf '\033[1m%s\033[0m' "$1" || printf '%s' "$1"; }
-# brand cyan (≈ #2BB7CE) — truecolor when supported, 16-color cyan fallback.
+# brand peach (≈ #E39A70) — truecolor when supported, 16-color cyan fallback.
 brand_bold() {
   if use_ansi; then
     if [ "${COLORTERM:-}" = "truecolor" ] || [ "${COLORTERM:-}" = "24bit" ]; then
-      printf '\033[1;38;2;43;183;206m%s\033[0m' "$1"
+      printf '\033[1;38;2;227;154;112m%s\033[0m' "$1"
     else
       printf '\033[1;36m%s\033[0m' "$1"
     fi
@@ -131,7 +131,7 @@ write_header
 
 # NanoClaw splash — under-the-sea lobster mascot in truecolor braille,
 # with the figlet wordmark and taglines below. Pre-rendered into
-# assets/setup-splash.txt (built from assets/nanoclaw-icon.png via chafa +
+# assets/setup-splash.txt (built from assets/nanoclaw-favicon.png in braille +
 # figlet); the bash script just streams the literal frame. clack's intro
 # then carries the "let's get you set up" framing — setup:auto sees
 # NANOCLAW_BOOTSTRAPPED=1 and skips re-printing the wordmark.

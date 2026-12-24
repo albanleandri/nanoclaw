@@ -1,9 +1,13 @@
 <p align="center">
-  <img src="assets/nanoclaw-logo.png" alt="NanoClaw" width="400">
+  <img src="assets/nanoclaw-logo.png" alt="NanoClaw" width="200">
 </p>
 
 <p align="center">
   An AI assistant that runs agents securely in their own containers. Lightweight, built to be easily understood and completely customized for your needs.
+</p>
+
+<p align="center">
+  <em>An unofficial fork of <a href="https://github.com/qwibitai/nanoclaw">NanoClaw</a>, with its own mascot artwork.</em>
 </p>
 
 <p align="center">

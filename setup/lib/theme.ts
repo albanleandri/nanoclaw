@@ -1,15 +1,15 @@
 /**
  * NanoClaw brand palette for the terminal.
  *
- * Colors pulled from assets/nanoclaw-logo.png:
- *   brand cyan  ≈ #2BB7CE  — the "Claw" wordmark + mascot body
- *   brand navy  ≈ #171B3B  — the dark logo background + outlines
+ * Colors pulled from the mascot artwork in assets/:
+ *   brand peach ≈ #E39A70  — the mascot shell outline
+ *   brand brown ≈ #40231C  — the favicon outline
  *
  * Rendering gates:
  *   - No TTY (piped / redirected) → plain text, no ANSI
  *   - NO_COLOR set               → plain text, no ANSI
- *   - COLORTERM truecolor/24bit  → 24-bit ANSI (exact brand cyan)
- *   - Otherwise                  → kleur's 16-color cyan (closest fallback)
+ *   - COLORTERM truecolor/24bit  → 24-bit ANSI (exact brand peach)
+ *   - Otherwise                  → kleur's 16-color cyan (yellow/red read as warnings)
  */
 import * as p from '@clack/prompts';
 import k from 'kleur';
@@ -21,20 +21,20 @@ const TRUECOLOR =
 
 export function brand(s: string): string {
   if (!USE_ANSI) return s;
-  if (TRUECOLOR) return `\x1b[38;2;43;183;206m${s}\x1b[0m`;
+  if (TRUECOLOR) return `\x1b[38;2;227;154;112m${s}\x1b[0m`;
   return k.cyan(s);
 }
 
 export function brandBold(s: string): string {
   if (!USE_ANSI) return s;
-  if (TRUECOLOR) return `\x1b[1;38;2;43;183;206m${s}\x1b[0m`;
+  if (TRUECOLOR) return `\x1b[1;38;2;227;154;112m${s}\x1b[0m`;
   return k.bold(k.cyan(s));
 }
 
 export function brandChip(s: string): string {
   if (!USE_ANSI) return s;
   if (TRUECOLOR) {
-    return `\x1b[48;2;43;183;206m\x1b[38;2;23;27;59m\x1b[1m${s}\x1b[0m`;
+    return `\x1b[48;2;227;154;112m\x1b[38;2;64;35;28m\x1b[1m${s}\x1b[0m`;
   }
   return k.bgCyan(k.black(k.bold(s)));
 }
@@ -81,7 +81,7 @@ export function brandBody(s: string): string {
   if (TRUECOLOR) {
     return s
       .split('\n')
-      .map((line) => (line.length > 0 ? `\x1b[38;2;43;183;206m${line}\x1b[39m` : line))
+      .map((line) => (line.length > 0 ? `\x1b[38;2;227;154;112m${line}\x1b[39m` : line))
       .join('\n');
   }
   return s
