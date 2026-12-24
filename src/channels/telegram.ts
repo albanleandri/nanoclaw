@@ -317,6 +317,39 @@ registerChannelAdapter('telegram_codex', {
   },
 });
 
+/**
+ * Resolve a DM on the approvals bot. Telegram bots cannot message a user who
+ * has never opened them, so verify the chat exists: throwing here makes
+ * approval routing fall back to the ordinary bots instead of losing the card.
+ */
+export async function openApprovalsDm(token: string, handle: string): Promise<string> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/getChat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ chat_id: handle }),
+  });
+  const data = (await res.json()) as { ok?: boolean };
+  if (!data.ok) throw new Error('Telegram approvals chat unavailable; the approver must message the bot first');
+  return `telegram:${handle}`;
+}
+
+registerChannelAdapter('telegram_approvals', {
+  factory: () => {
+    const env = readEnvFile(['TELEGRAM_APPROVALS_BOT_TOKEN']);
+    const token = env.TELEGRAM_APPROVALS_BOT_TOKEN;
+    if (!token) return null;
+    return {
+      ...createTelegramChannelAdapter({
+        registrationName: 'telegram_approvals',
+        channelType: 'telegram_approvals',
+        token,
+      }),
+      approvalsFor: 'telegram',
+      openDM: (handle: string) => openApprovalsDm(token, handle),
+    };
+  },
+});
+
 registerChannelAdapter('telegram_lumo', {
   factory: () => {
     const env = readEnvFile(['TELEGRAM_LUMO_BOT_TOKEN']);

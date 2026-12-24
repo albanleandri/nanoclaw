@@ -30,7 +30,7 @@ import { log } from '../../log.js';
 import { writeSessionMessage } from '../../session-manager.js';
 import type { MessagingGroup, PendingApproval, Session } from '../../types.js';
 import { getAdminsOfAgentGroup, getGlobalAdmins, getOwners } from '../permissions/db/user-roles.js';
-import { ensureUserDm } from '../permissions/user-dm.js';
+import { ensureApprovalsBotDm, ensureUserDm } from '../permissions/user-dm.js';
 
 /** Two-button approval UI — the only options the primitive supports today. */
 const APPROVAL_OPTIONS: RawOption[] = [
@@ -140,6 +140,9 @@ export function pickApprover(agentGroupId: string | null): string[] {
  * Walk the approver list and return the first (approverId, messagingGroup)
  * pair we can actually deliver to. Returns null if nobody is reachable.
  *
+ * A dedicated approvals bot (ChannelAdapter.approvalsFor) wins over everything
+ * else. Without a reachable one, ordinary routing applies.
+ *
  * Tie-break: prefer approvers reachable on the same channel kind as the
  * origin; else first in list. Resolution uses ensureUserDm, which may
  * trigger a platform openDM call on cache miss.
@@ -148,6 +151,10 @@ export async function pickApprovalDelivery(
   approvers: string[],
   originChannelType: string,
 ): Promise<{ userId: string; messagingGroup: MessagingGroup } | null> {
+  for (const userId of approvers) {
+    const mg = await ensureApprovalsBotDm(userId);
+    if (mg) return { userId, messagingGroup: mg };
+  }
   if (originChannelType) {
     for (const userId of approvers) {
       if (channelTypeOf(userId) !== originChannelType) continue;

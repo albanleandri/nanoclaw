@@ -53,7 +53,7 @@ import { deletePendingSenderApproval, getPendingSenderApproval } from './db/pend
 import { hasAdminPrivilege } from './db/user-roles.js';
 import { getUser, upsertUser } from './db/users.js';
 import { declineAndNotify, requestSenderApproval } from './sender-approval.js';
-import { ensureUserDm } from './user-dm.js';
+import { ensureApproverDm } from './user-dm.js';
 import { namespacedUserId } from '../../platform-id.js';
 
 // ── Free-text name input state ──
@@ -362,7 +362,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
 
   // ── Choose existing agent — send agent-selection follow-up card ──
   if (payload.value === CHOOSE_EXISTING_VALUE) {
-    const approverDm = await ensureUserDm(row.approver_user_id);
+    const approverDm = await ensureApproverDm(row.approver_user_id);
     if (!approverDm) {
       log.error('Channel registration: no DM channel for approver', {
         messagingGroupId: row.messaging_group_id,
@@ -406,7 +406,7 @@ async function handleChannelApprovalResponse(payload: ResponsePayload): Promise<
 
   // ── Create new agent — prompt for free-text name ──
   if (payload.value === NEW_AGENT_VALUE) {
-    const approverDm = await ensureUserDm(row.approver_user_id);
+    const approverDm = await ensureApproverDm(row.approver_user_id);
     if (!approverDm) {
       log.error('Channel registration: no DM channel for approver', {
         messagingGroupId: row.messaging_group_id,
@@ -649,7 +649,7 @@ setMessageInterceptor(async (event: InboundEvent): Promise<boolean> => {
 
   const adapter = getDeliveryAdapter();
   if (adapter) {
-    const dm = await ensureUserDm(row.approver_user_id);
+    const dm = await ensureApproverDm(row.approver_user_id);
     if (dm) {
       adapter
         .deliver(

@@ -247,6 +247,13 @@ export async function routeInbound(event: InboundEvent): Promise<void> {
     event = { ...event, threadId: null };
   }
 
+  // Dedicated approvals bots only carry cards and button clicks. Without this,
+  // the first message to one would raise a channel-registration card.
+  if (adapter?.approvalsFor) {
+    log.debug('Message dropped — approvals-only channel', { channelType: event.channelType });
+    return;
+  }
+
   const isMention = event.message.isMention === true;
 
   // 1. Combined lookup: messaging_group row + count of wired agents in a

@@ -32,9 +32,10 @@
  * channel on repeated calls, so re-resolving after a cache miss is always
  * safe — worst case we round-trip redundantly.
  */
-import { getChannelAdapter } from '../../channels/channel-registry.js';
+import { getActiveAdapters, getChannelAdapter } from '../../channels/channel-registry.js';
 import { getMessagingGroup, getMessagingGroupByPlatform, createMessagingGroup } from '../../db/messaging-groups.js';
 import { log } from '../../log.js';
+import { namespacedUserId } from '../../platform-id.js';
 import type { MessagingGroup, User } from '../../types.js';
 import { getUser } from './db/users.js';
 import { getUserDm, upsertUserDm } from './db/user-dms.js';
@@ -63,6 +64,34 @@ export async function ensureUserDm(userId: string): Promise<MessagingGroup | nul
     log.warn('ensureUserDm: user id not namespaced');
     return null;
   }
+
+  return resolveUserDm(user, channelType, handle);
+}
+
+/**
+ * Resolve a DM with this user on an active dedicated approvals bot. Returns
+ * null when none is active for their namespace or they are unreachable on it.
+ */
+export async function ensureApprovalsBotDm(userId: string): Promise<MessagingGroup | null> {
+  const user = getUser(userId);
+  if (!user) return null;
+  const { channelType, handle } = parseUserId(user);
+  if (!channelType || !handle) return null;
+  // `telegram_codex:42` and `telegram:42` are the same human.
+  const namespace = namespacedUserId(channelType, handle).split(':')[0];
+  // Look up the live adapter before the DM cache, so removing the bot token
+  // restores ordinary routing even though a cached DM row remains.
+  const bot = getActiveAdapters().find((a) => a.approvalsFor === namespace);
+  return bot ? resolveUserDm(user, bot.channelType, handle) : null;
+}
+
+/** DM for approval follow-ups: the approvals bot when usable, else the user's ordinary DM. */
+export async function ensureApproverDm(userId: string): Promise<MessagingGroup | null> {
+  return (await ensureApprovalsBotDm(userId)) ?? (await ensureUserDm(userId));
+}
+
+async function resolveUserDm(user: User, channelType: string, handle: string): Promise<MessagingGroup | null> {
+  const userId = user.id;
 
   // Cache hit: existing user_dms row → load and return the messaging_group.
   const cached = getUserDm(userId, channelType);

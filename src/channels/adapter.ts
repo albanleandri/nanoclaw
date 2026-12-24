@@ -155,6 +155,14 @@ export interface ChannelAdapter {
    */
   supportsThreads: boolean;
 
+  /**
+   * Marks a dedicated approvals bot. The value is the canonical user-id
+   * namespace it can reach (e.g. 'telegram'). While active, approval cards for
+   * approvers in that namespace go here first, and the router drops ordinary
+   * inbound messages: this chat never reaches an agent.
+   */
+  approvalsFor?: string;
+
   // Lifecycle
   setup(config: ChannelSetup): Promise<void>;
   teardown(): Promise<void>;

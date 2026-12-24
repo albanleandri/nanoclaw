@@ -158,6 +158,9 @@ Populated lazily by `ensureUserDm()` in
 data-minimized: they may retain the channel type but omit user identities,
 handles, messaging-group/platform identifiers, and raw adapter errors.
 
+With a dedicated approvals bot, the same user also gets a row for that bot's
+channel type (for example `telegram_approvals`).
+
 ### 1.8 `sessions`
 
 Session registry. One row per (agent group, messaging group, thread) tuple subject to `session_mode`. Stores lifecycle metadata only — no messages.

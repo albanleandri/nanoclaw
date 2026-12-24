@@ -17,6 +17,7 @@ vi.mock('../../container-runner.js', () => ({
 }));
 
 vi.mock('../permissions/user-dm.js', () => ({
+  ensureApprovalsBotDm: vi.fn().mockResolvedValue(null),
   ensureUserDm: vi.fn().mockResolvedValue({
     id: 'mg-admin',
     channel_type: 'telegram',

@@ -33,6 +33,7 @@ afterEach(async () => {
 async function mountMockAdapter(
   channelType: string,
   openDM?: (handle: string) => Promise<string>,
+  approvalsFor?: string,
 ): Promise<{ delivered: OutboundMessage[]; openDMCalls: string[] }> {
   const delivered: OutboundMessage[] = [];
   const openDMCalls: string[] = [];
@@ -40,6 +41,7 @@ async function mountMockAdapter(
     name: channelType,
     channelType,
     supportsThreads: false,
+    approvalsFor,
     async setup() {},
     async teardown() {},
     isConnected() {
@@ -137,6 +139,70 @@ describe('pickApprovalDelivery', () => {
 
     const result = await pickApprovalDelivery(['telegram:111'], 'discord');
     expect(result?.userId).toBe('telegram:111');
+  });
+
+  it('sends every origin to the dedicated approvals bot, including requests without one', async () => {
+    await mountMockAdapter('telegram');
+    await mountMockAdapter('telegram_codex');
+    await mountMockAdapter('telegram_approvals', async (h) => `telegram:${h}`, 'telegram');
+    seedUser('telegram:111', 'telegram');
+    seedUser('telegram_codex:111', 'telegram_codex');
+
+    for (const origin of ['telegram', 'telegram_codex', 'telegram_lumo', 'signal', '']) {
+      const result = await pickApprovalDelivery(['telegram:111', 'telegram_codex:111'], origin);
+      expect(result?.userId).toBe('telegram:111');
+      expect(result?.messagingGroup).toMatchObject({
+        channel_type: 'telegram_approvals',
+        platform_id: 'telegram:111',
+      });
+    }
+  });
+
+  it('reaches an approver stored under a per-bot Telegram identity', async () => {
+    await mountMockAdapter('telegram_codex');
+    await mountMockAdapter('telegram_approvals', async (h) => `telegram:${h}`, 'telegram');
+    seedUser('telegram_codex:111', 'telegram_codex');
+
+    const result = await pickApprovalDelivery(['telegram_codex:111'], 'telegram_codex');
+    expect(result?.messagingGroup).toMatchObject({ channel_type: 'telegram_approvals', platform_id: 'telegram:111' });
+  });
+
+  it('falls back to ordinary routing when the approvals bot cannot reach the approver', async () => {
+    await mountMockAdapter('telegram');
+    await mountMockAdapter(
+      'telegram_approvals',
+      async () => {
+        throw new Error('chat not found');
+      },
+      'telegram',
+    );
+    seedUser('telegram:111', 'telegram');
+
+    const result = await pickApprovalDelivery(['telegram:111'], 'telegram');
+    expect(result?.messagingGroup.channel_type).toBe('telegram');
+  });
+
+  it('restores ordinary routing when the approvals bot is removed, despite its cached DM', async () => {
+    await mountMockAdapter('telegram');
+    await mountMockAdapter('telegram_approvals', async (h) => `telegram:${h}`, 'telegram');
+    seedUser('telegram:111', 'telegram');
+    const before = await pickApprovalDelivery(['telegram:111'], '');
+    expect(before?.messagingGroup.channel_type).toBe('telegram_approvals');
+
+    await teardownChannelAdapters();
+    registerChannelAdapter('telegram_approvals', { factory: () => null });
+    await mountMockAdapter('telegram');
+    const after = await pickApprovalDelivery(['telegram:111'], '');
+    expect(after?.messagingGroup.channel_type).toBe('telegram');
+  });
+
+  it('does not use the approvals bot for an approver on another platform', async () => {
+    await mountMockAdapter('signal');
+    await mountMockAdapter('telegram_approvals', async (h) => `telegram:${h}`, 'telegram');
+    seedUser('signal:111', 'signal');
+
+    const result = await pickApprovalDelivery(['signal:111'], 'signal');
+    expect(result?.messagingGroup.channel_type).toBe('signal');
   });
 
   it('returns null when nobody is reachable', async () => {

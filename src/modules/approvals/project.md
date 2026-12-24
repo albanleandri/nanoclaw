@@ -8,6 +8,12 @@ Admin-gated approval flow for agent self-modification and OneCLI credential acce
 
 **OneCLI credential (long-poll).** The OneCLI gateway holds an HTTP connection open when it needs credential approval. `onecli-approvals.ts` delivers a card, persists a `pending_approvals` row (action = `onecli_credential`), and waits on an in-memory Promise that resolves on click or expiry timer. Survives host restart: the startup sweep edits stale cards to "Expired (host restarted)" and drops the rows.
 
+### Card destination
+
+`pickApprovalDelivery` tries, in order: a dedicated approvals bot, an approver on the request's origin channel, then the first reachable approver (scoped admins → global admins → owners).
+
+The dedicated bot is an adapter with `approvalsFor` set. For Telegram, set `TELEGRAM_APPROVALS_BOT_TOKEN` in `.env`, message the bot once, and restart the host. No extra role is needed, because Telegram identities are canonical across bots. Sender/channel approvals and `decline_notify` FYIs use it too. Ordinary messages to it are dropped before reaching an agent. Fallback happens when resolving the DM (bot not configured, or approver has not opened it); a send failure after that is handled by each approval flow, not rerouted.
+
 ### Wiring
 
 - **Delivery actions:** `install_packages`, `add_mcp_server` via `registerDeliveryAction`.

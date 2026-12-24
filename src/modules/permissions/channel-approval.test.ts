@@ -38,8 +38,8 @@ vi.mock('../../delivery.js', () => ({
 
 // Mock ensureUserDm — look up the owner's preconfigured DM row instead of
 // hitting a real openDM RPC.
-vi.mock('./user-dm.js', () => ({
-  ensureUserDm: vi.fn(async (userId: string) => {
+vi.mock('./user-dm.js', () => {
+  const ensureUserDm = vi.fn(async (userId: string) => {
     const { getDb } = await import('../../db/connection.js');
     const row = getDb()
       .prepare(
@@ -49,8 +49,10 @@ vi.mock('./user-dm.js', () => ({
       )
       .get(userId);
     return row;
-  }),
-}));
+  });
+  // No approvals bot in this suite: follow-ups use the ordinary DM.
+  return { ensureUserDm, ensureApproverDm: ensureUserDm, ensureApprovalsBotDm: vi.fn(async () => null) };
+});
 
 vi.mock('../../config.js', async () => {
   const actual = await vi.importActual('../../config.js');
