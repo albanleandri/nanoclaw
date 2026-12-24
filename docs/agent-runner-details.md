@@ -210,6 +210,13 @@ Retries carry a sequence window so a prior `send_message` or streamed block is
 not repeated. Providers without the declaration continue to deliver at the
 result boundary.
 
+For every provider, a successful chat turn that ends with an empty or
+whitespace-only result and has sent no reply gets one bounded recovery nudge.
+Task runs, failure-notice wakes, and turns with an already queued follow-up are
+not nudged; the last case avoids placing an ambiguous retry behind a newer
+request. A reply sent during the turn suppresses the nudge, while a send only
+to another agent does not count as answering the requester.
+
 **Claude-specific features preserved inside the provider:**
 
 - `MessageStream` for async iterable input (push-based)

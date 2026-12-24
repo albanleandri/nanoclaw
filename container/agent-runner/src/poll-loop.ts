@@ -784,6 +784,28 @@ export async function processQuery(
         lastPostResultActivity = lastPostResultHeartbeat;
         clearAuthFailureNotice();
         const resultText = event.text ?? '';
+        // An empty result with nothing sent leaves the chat silent, so give one
+        // nudge that asks only for the answer. Task runs keep their log-only
+        // result; a turn woken only by a failure notice may need none. With a
+        // follow-up queued, a retry could not say which message it answers.
+        const needsAnswerNudge = (): boolean =>
+          answering &&
+          !done &&
+          !endedForCommand &&
+          !routing.taskFire &&
+          !routing.failureNoticeWake &&
+          !unwrappedNudged &&
+          queuedTurns.length === 0 &&
+          midTurnReplied === 0 &&
+          !repliedInWindow(turnStartSeq, routing);
+        const pushAnswerNudge = (): void => {
+          unwrappedNudged = true;
+          log('No-answer nudge pushed: empty result and nothing was sent this turn');
+          const names = getAllDestinations()
+            .map((destination) => destination.name)
+            .join(', ');
+          pushRetry(buildNoAnswerNudge(names), { after: turnStartSeq, upto: maxSeq() });
+        };
         if (resultText || event.isError === true) {
           const { hasUnwrapped, taskBlocks, undelivered } = dispatchResultText(resultText, routing, {
             midTurnSent,
@@ -831,6 +853,20 @@ export async function processQuery(
                 `Re-send now with send_message({to: "<name>", ...}). Your destinations: ${names}.</system>`,
             );
           }
+
+          // Whitespace-only text is no answer too. A wrapping retry takes
+          // precedence when there was non-whitespace text outside a block.
+          if (
+            event.isError !== true &&
+            !resultText.trim() &&
+            !hasUnwrapped &&
+            !willRetryTaskBlocks &&
+            needsAnswerNudge()
+          ) {
+            pushAnswerNudge();
+          }
+        } else if (needsAnswerNudge()) {
+          pushAnswerNudge();
         }
         if (event.isError === true) {
           // Only the dedicated provider notice is channel-safe. Result text
@@ -1109,6 +1145,37 @@ function chatRowsInWindow(afterSeq: number, uptoSeq = Infinity): MessageOutRow[]
     log(`Outbound lookup failed: ${err instanceof Error ? err.message : String(err)}`);
     return [];
   }
+}
+
+/**
+ * Did this turn send a reply? Chat rows (text, files, reactions) and chat-sdk
+ * rows (cards, questions) count, except a send to another agent (see
+ * answersBatch). A lookup error counts as no reply, so it fails toward the
+ * nudge.
+ */
+function repliedInWindow(afterSeq: number, routing: RoutingContext): boolean {
+  try {
+    return getUndeliveredMessages().some(
+      (message) =>
+        (message.seq ?? 0) > afterSeq &&
+        (message.kind === 'chat' || message.kind === 'chat-sdk') &&
+        (message.channel_type !== 'agent' ||
+          (routing.channelType === 'agent' && message.platform_id === routing.platformId)),
+    );
+  } catch (err) {
+    log(`Outbound lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+/** Nudge for a chat turn that ended with no answer and sent nothing. */
+export function buildNoAnswerNudge(destinationNames: string): string {
+  return (
+    '<system>Your turn ended without a reply: your final response was empty and no reply was sent. ' +
+    'Do not redo the work. Send your answer now in <message to="name">...</message>, ' +
+    'or write <internal>no reply needed</internal> if this message needs no answer. ' +
+    `Your destinations: ${escapePromptXml(destinationNames)}.</system>`
+  );
 }
 
 function wasWrittenInSeqWindow(
