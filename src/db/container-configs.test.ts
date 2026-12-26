@@ -146,6 +146,12 @@ describe('updateContainerConfigJson', () => {
     expect(JSON.parse(row.shared_resources)).toEqual(['knowledge', 'docs']);
   });
 
+  it('overwrites explicit capability grants wholesale', () => {
+    updateContainerConfigJson('ag-1', 'capability_grants', ['portfolio.publish-snapshot']);
+    const row = getContainerConfig('ag-1')!;
+    expect(JSON.parse(row.capability_grants ?? '[]')).toEqual(['portfolio.publish-snapshot']);
+  });
+
   it('throws on an invalid JSON column', () => {
     expect(() => updateContainerConfigJson('ag-1', 'bad_col' as never, [])).toThrow('Invalid JSON column');
   });

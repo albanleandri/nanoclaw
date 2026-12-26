@@ -265,6 +265,7 @@ Before spawn, the host compiles a `SessionRuntimePlan` from:
 - local capability availability;
 - active orchestration-step requirements;
 - selected skill requirements and approval state.
+- explicit additive per-group capability grants.
 
 Required unsupported capabilities fail before spawn. A runtime without MCP
 support receives no MCP configuration. A verified generic profile receives
@@ -538,6 +539,7 @@ Examples include:
 - session search;
 - durable agent-to-agent tasks;
 - approved self-modification actions.
+- strictly sanitized relative portfolio snapshot publication for explicitly granted groups.
 
 Canonical tool calls emit redacted lifecycle audit events. Raw prompts, model
 output, secrets, and tool payloads are not copied into the audit log.
@@ -659,14 +661,20 @@ atomically retires the completed occurrence, creates one paused replacement,
 and writes the repair/resume command to the run log. This prevents the same bad
 row from throwing on every host sweep.
 
-**One-door delivery.** A task fire has no chat attached, so `<message>` blocks
-and bare final text are inert there. Every task prompt gets the delivery
-contract baked in by `withTaskDeliveryContract()`
-(`src/modules/scheduling/task-prompt.ts`): the _only_ way to reach a human from
-inside a fire is `send_message` with an explicit destination. `delivery.ts`
-enforces this from the host side — it drops (never delivers) a `task_log` row
-that isn't coming from a session stamped `is_task` in `session_routing`, so a
-task fire cannot accidentally leak final text out through a channel.
+**Explicit delivery doors.** A task fire has no chat attached, so `<message>`
+blocks and bare final text are inert there. Every inference-backed task prompt
+gets the delivery contract baked in by `withTaskDeliveryContract()`
+(`src/modules/scheduling/task-prompt.ts`) and must call `send_message` with an
+explicit destination. A pre-task script can instead return one bounded
+`delivery: {to, text}` together with `wakeAgent:false`; the runner permits it
+only when `nanoclaw.send-message` is compiled for the session, resolves the
+name through the same destination projection, and enqueues it through the
+normal outbound database without contacting the provider. `failed:true` may
+accompany that deterministic result to record failure and activate backoff
+after a fixed operator notice is queued. `delivery.ts` re-authorizes either
+route on the host. It also drops (never delivers) a `task_log` row that isn't
+coming from a session stamped `is_task` in `session_routing`, so final text
+cannot accidentally leak out through a channel.
 
 **Run log.** A fire's final text is auto-recorded, verbatim, as a `task_log`
 outbound row; `delivery.ts` appends it to

@@ -51,6 +51,7 @@ const MODULE_CAPABILITIES: Record<string, string[]> = {
     'nanoclaw.publish-agent-task-artifact',
   ],
   cli: ['nanoclaw.cli'],
+  'portfolio-publisher': ['portfolio.publish-snapshot'],
 };
 
 interface SkillInstructionFragment {

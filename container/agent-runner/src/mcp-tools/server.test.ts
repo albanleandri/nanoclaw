@@ -21,6 +21,17 @@ describe('in-process MCP tool catalog', () => {
     expect(listRegisteredToolDefinitions().map((tool) => tool.tool.name)).toContain('schedule_task');
   });
 
+  it('exposes portfolio publication only with its explicit capability', () => {
+    const withoutGrant = filterToolsByCapability(listRegisteredToolDefinitions(), new Set(['nanoclaw.send-message']));
+    expect(withoutGrant.map((tool) => tool.tool.name)).not.toContain('publish_portfolio_snapshot');
+
+    const withGrant = filterToolsByCapability(
+      listRegisteredToolDefinitions(),
+      new Set(['portfolio.publish-snapshot']),
+    );
+    expect(withGrant.map((tool) => tool.tool.name)).toContain('publish_portfolio_snapshot');
+  });
+
   it('assigns every registered tool to a capability', () => {
     expect(listRegisteredToolDefinitions().filter((tool) => !tool.audit)).toEqual([]);
   });

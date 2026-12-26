@@ -98,6 +98,11 @@ const CANONICAL_CAPABILITIES: Record<string, NonNullable<McpToolDefinition['audi
     capabilityVersion: 1,
     sensitiveFields: ['query'],
   },
+  publish_portfolio_snapshot: {
+    capabilityId: 'portfolio.publish-snapshot',
+    capabilityVersion: 1,
+    sensitiveFields: ['positions'],
+  },
 };
 
 export function registerTools(tools: McpToolDefinition[]): void {

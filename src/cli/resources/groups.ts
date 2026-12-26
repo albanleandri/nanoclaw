@@ -47,6 +47,7 @@ function presentConfig(row: ContainerConfigRow): Record<string, unknown> {
     max_messages_per_prompt: row.max_messages_per_prompt,
     skills: JSON.parse(row.skills),
     shared_resources: JSON.parse(row.shared_resources),
+    capability_grants: JSON.parse(row.capability_grants ?? '[]'),
     mcp_servers: JSON.parse(row.mcp_servers),
     packages_apt: JSON.parse(row.packages_apt),
     packages_npm: JSON.parse(row.packages_npm),
@@ -506,6 +507,43 @@ registerResource({
         }
 
         updateContainerConfigJson(id, 'shared_resources', resources);
+        return presentConfig(getContainerConfig(id)!);
+      },
+    },
+    'config set-capability-grants': {
+      access: 'approval',
+      description:
+        'Set explicit additive capabilities for a group. Requires `ncl groups restart` to take effect. ' +
+        'Use --id <group-id> --capability-grants <json-array|none>.',
+      handler: async (args) => {
+        const id = args.id as string;
+        if (!id) throw new Error('--id is required');
+        const raw = (args['capability-grants'] ?? args.capability_grants) as string | undefined;
+        if (raw === undefined) throw new Error('--capability-grants is required');
+        if (!getContainerConfig(id)) throw new Error(`No container config for group: ${id}`);
+
+        let grants: string[];
+        if (raw.trim().toLowerCase() === 'none') {
+          grants = [];
+        } else {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(raw);
+          } catch (error) {
+            throw new Error('--capability-grants must be "none" or a JSON array of capability ids', {
+              cause: error,
+            });
+          }
+          if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
+            throw new Error('--capability-grants must be "none" or a JSON array of capability ids');
+          }
+          grants = [...new Set(parsed.map((item) => item.trim()))].filter(Boolean).sort();
+          const { requireCapability } = await import('../../capabilities/capability-registry.js');
+          await import('../../capabilities/builtins/index.js');
+          for (const capability of grants) requireCapability(capability);
+        }
+
+        updateContainerConfigJson(id, 'capability_grants', grants);
         return presentConfig(getContainerConfig(id)!);
       },
     },

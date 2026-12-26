@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { MessageInRow } from '../db/messages-in.js';
 import { touchHeartbeat } from '../db/connection.js';
+import { enqueueTextMessage } from '../outbound-text.js';
 
 const SCRIPT_TIMEOUT_MS = 30_000;
 const SCRIPT_MAX_BUFFER = 1024 * 1024;
+const DELIVERY_MAX_BYTES = 64 * 1024;
 // On timeout the group gets SIGTERM, so a script can trap it and clean up as it could
 // under execFile, then SIGKILL after the grace. 2 s is enough to drop a lock or temp dir
 // and adds little to the 30 s budget. Worst case a timed-out script holds the queue for
@@ -17,6 +19,10 @@ const SCRIPT_KILL_REAP_MS = 1_000;
 export interface ScriptResult {
   wakeAgent: boolean;
   data?: unknown;
+  /** One exact, model-free message to enqueue through the normal destination ACL. */
+  delivery?: { to: string; text: string };
+  /** Mark the occurrence failed after any operator notice has been enqueued. */
+  failed?: boolean;
 }
 
 function log(msg: string): void {
@@ -180,16 +186,59 @@ export interface TaskScriptOutcome {
   skipped: Array<{ id: string; reason: ScriptSkipReason }>;
 }
 
+export interface PreTaskScriptOptions {
+  /** Production sets this only when nanoclaw.send-message is compiled for the session. */
+  allowDelivery?: boolean;
+}
+
+function enqueueScriptDelivery(result: ScriptResult, taskId: string, allowDelivery: boolean): boolean {
+  if (result.delivery === undefined) return true;
+  if (!allowDelivery) {
+    log(`task ${taskId} requested deterministic delivery without nanoclaw.send-message`);
+    return false;
+  }
+  if (result.wakeAgent) {
+    log(`task ${taskId} requested both delivery and wakeAgent=true`);
+    return false;
+  }
+  const delivery = result.delivery;
+  if (
+    !delivery ||
+    typeof delivery !== 'object' ||
+    typeof delivery.to !== 'string' ||
+    !delivery.to.trim() ||
+    delivery.to.length > 128 ||
+    typeof delivery.text !== 'string' ||
+    !delivery.text.trim() ||
+    Buffer.byteLength(delivery.text, 'utf8') > DELIVERY_MAX_BYTES
+  ) {
+    log(`task ${taskId} requested an invalid deterministic delivery`);
+    return false;
+  }
+  const queued = enqueueTextMessage({ to: delivery.to, text: delivery.text });
+  if (!queued.ok || queued.suppressed) {
+    log(`task ${taskId} deterministic delivery failed: ${queued.ok ? 'empty text' : queued.error}`);
+    return false;
+  }
+  log(`task ${taskId} deterministic delivery #${queued.seq} queued to ${queued.resolvedName}`);
+  return true;
+}
+
 /**
  * Run pre-task scripts for any task messages that carry one, serially.
  * - Errors / missing output / wakeAgent=false → task id added to `skipped`,
- *   with the reason. The caller acks these as script-skips (not plain
- *   completions) so the host can count consecutive failures and back off.
+ *   with the reason. A deliberate gate is completed; failed=true and invalid
+ *   output use script-skip:error so the host can count failures and back off.
+ * - An allowed wakeAgent=false delivery is ACL-resolved and enqueued before
+ *   the occurrence is acknowledged, without invoking the provider.
  * - wakeAgent=true → content JSON is mutated to carry `scriptOutput`, so the
  *   formatter renders it into the prompt.
  * Non-task messages and tasks without scripts pass through unchanged.
  */
-export async function applyPreTaskScripts(messages: MessageInRow[]): Promise<TaskScriptOutcome> {
+export async function applyPreTaskScripts(
+  messages: MessageInRow[],
+  options: PreTaskScriptOptions = {},
+): Promise<TaskScriptOutcome> {
   const keep: MessageInRow[] = [];
   const skipped: Array<{ id: string; reason: ScriptSkipReason }> = [];
 
@@ -218,8 +267,23 @@ export async function applyPreTaskScripts(messages: MessageInRow[]): Promise<Tas
     const result = await runScript(script, msg.id);
     touchHeartbeat();
 
+    if (result && result.failed !== undefined && typeof result.failed !== 'boolean') {
+      log(`task ${msg.id} output has a non-boolean failed flag`);
+      skipped.push({ id: msg.id, reason: 'error' });
+      continue;
+    }
+    if (result?.failed && result.wakeAgent) {
+      log(`task ${msg.id} output cannot combine failed=true with wakeAgent=true`);
+      skipped.push({ id: msg.id, reason: 'error' });
+      continue;
+    }
+    if (result && !enqueueScriptDelivery(result, msg.id, options.allowDelivery === true)) {
+      skipped.push({ id: msg.id, reason: 'error' });
+      continue;
+    }
+
     if (!result || !result.wakeAgent) {
-      const reason: ScriptSkipReason = result ? 'gated' : 'error';
+      const reason: ScriptSkipReason = !result || result.failed ? 'error' : 'gated';
       log(`task ${msg.id} skipped: ${reason === 'gated' ? 'wakeAgent=false' : 'script error, timeout, or no output'}`);
       skipped.push({ id: msg.id, reason });
       continue;

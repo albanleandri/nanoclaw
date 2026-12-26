@@ -416,11 +416,17 @@ CREATE TABLE container_configs (
   additional_mounts      TEXT NOT NULL DEFAULT '[]',
   cli_scope              TEXT NOT NULL DEFAULT 'group',   -- disabled | group | global
   shared_resources       TEXT NOT NULL DEFAULT '[]',
+  capability_grants      TEXT NOT NULL DEFAULT '[]',
   updated_at             TEXT NOT NULL
 );
 ```
 
 `provider_profile_id` is nullable and references `provider_profiles`. It takes precedence over the legacy `provider` string when the host resolves a session runtime.
+
+`capability_grants` is an explicit additive list for narrow group-specific
+capabilities. It does not replace code-owned defaults. Unknown capability IDs
+are rejected by the CLI, and grant changes require a group restart before new
+sessions receive the compiled tool surface.
 
 - **Readers:** `src/container-config.ts`, `src/container-runner.ts`, `src/cli/dispatch.ts`, provider-native composers
 - **Writers:** `src/db/container-configs.ts`, setup/CLI, self-mod, backfill

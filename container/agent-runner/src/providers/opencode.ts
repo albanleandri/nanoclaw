@@ -45,6 +45,25 @@ const MODEL_INPUT_MODALITIES = ['text', 'audio', 'image', 'video', 'pdf'] as con
 
 const SESSION_STATUS_RETRY_ERROR_AFTER = 3;
 
+export function classifyOpenCodeTerminalError(
+  message: string,
+): { classification: 'quota' | 'auth'; retryable: false } | undefined {
+  // Proton Lumo wraps exhausted credit in HTTP 429/code 2011. Test the
+  // account-credit wording before generic rate-limit text so it is treated as
+  // a durable quota failure rather than an ordinary transient 429.
+  if (
+    /code["'\s:]*2011|no .*api credit remaining|no .*credits? remaining|out of credits?|insufficient[_ ]quota|billing/i.test(
+      message,
+    )
+  ) {
+    return { classification: 'quota', retryable: false };
+  }
+  if (/unauthori[sz]ed|forbidden|invalid .*api key|missing .*api key|credential|\b401\b|\b403\b/i.test(message)) {
+    return { classification: 'auth', retryable: false };
+  }
+  return undefined;
+}
+
 /** Stale / dead OpenCode session heuristics (complement Claude-centric host patterns). */
 const STALE_SESSION_RE =
   /no conversation found|ENOENT.*\.jsonl|session.*not found|NotFoundError|connection reset|ECONNRESET|404|event timeout/i;
@@ -960,7 +979,13 @@ export class OpenCodeProvider implements AgentProvider {
         });
         if (promptRes.error) {
           self.activeSessionId = undefined;
-          throw new OpenCodeContinuationInvalidError(`OpenCode promptAsync: ${JSON.stringify(promptRes.error)}`);
+          const message = `OpenCode promptAsync: ${JSON.stringify(promptRes.error)}`;
+          const classified = classifyOpenCodeTerminalError(message);
+          if (classified) {
+            yield { type: 'error', message, ...classified, sideEffectBoundaryCrossed: false };
+            return;
+          }
+          throw new OpenCodeContinuationInvalidError(message);
         }
 
         const partTextByMessageId = new Map<string, string>();
@@ -1042,7 +1067,13 @@ export class OpenCodeProvider implements AgentProvider {
                   st.message
                 ) {
                   self.activeSessionId = undefined;
-                  throw new Error(`OpenCode retry limit (${st.attempt}): ${st.message}`);
+                  const message = `OpenCode retry limit (${st.attempt}): ${st.message}`;
+                  const classified = classifyOpenCodeTerminalError(message);
+                  if (classified) {
+                    yield { type: 'error', message, ...classified, sideEffectBoundaryCrossed: false };
+                    return;
+                  }
+                  throw new Error(message);
                 }
                 break;
               }
@@ -1050,7 +1081,13 @@ export class OpenCodeProvider implements AgentProvider {
                 const props = ev.properties as { sessionID?: string; error?: unknown };
                 if (props.sessionID === sessionId || props.sessionID === undefined) {
                   self.activeSessionId = undefined;
-                  throw new Error(sessionErrorMessage(props));
+                  const message = sessionErrorMessage(props);
+                  const classified = classifyOpenCodeTerminalError(message);
+                  if (classified) {
+                    yield { type: 'error', message, ...classified };
+                    return;
+                  }
+                  throw new Error(message);
                 }
                 break;
               }

@@ -147,6 +147,24 @@ registerCapability({
 });
 
 registerCapability({
+  id: 'portfolio.publish-snapshot',
+  version: 1,
+  description: 'Publish a strictly sanitized relative portfolio snapshot into host-owned stock state.',
+  requirements: { durableState: true, mcp: true, toolCalling: 'native-or-bridged' },
+  sideEffects: 'local-write',
+  approval: 'policy',
+  adapters: [
+    { kind: 'host-action', entrypoint: 'host:publish-portfolio-snapshot' },
+    {
+      kind: 'mcp',
+      runtimeIds: ['claude-sdk', 'codex-app-server', 'opencode-server'],
+      entrypoint: 'mcp:nanoclaw',
+    },
+  ],
+  mcpTools: ['publish_portfolio_snapshot'],
+});
+
+registerCapability({
   id: 'nanoclaw.browse-web',
   version: 1,
   description: 'Fetch and sanitize web pages through the built-in NanoClaw MCP server.',

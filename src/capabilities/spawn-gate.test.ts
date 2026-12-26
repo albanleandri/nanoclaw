@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ContainerConfig } from '../container-config.js';
 import { requireRuntimeDescriptor } from '../providers/runtime-descriptor-registry.js';
+import './builtins/index.js';
 import '../providers/runtime-descriptors/index.js';
 import {
   applyToolGating,
@@ -44,5 +45,11 @@ describe('spawn capability gate', () => {
     expect(buildAvailabilityContext(config({ browser: { command: 'x' } })).configuredMcpServers).toEqual(
       new Set(['browser']),
     );
+  });
+
+  it('adds explicit per-group capability grants without making them defaults', () => {
+    expect(deriveCapabilityProfile(config({})).requested).not.toContain('portfolio.publish-snapshot');
+    const granted = { ...config({}), capabilityGrants: ['portfolio.publish-snapshot'] };
+    expect(deriveCapabilityProfile(granted).requested).toContain('portfolio.publish-snapshot');
   });
 });

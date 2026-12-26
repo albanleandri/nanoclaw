@@ -22,6 +22,7 @@ const envConfig = readEnvFile([
   'TZ',
   'TELEGRAM_BOT_POOL',
   'SCREEN_MARKET_GUIDED_HOST',
+  'PORTFOLIO_SNAPSHOT_DB_PATH',
 ]);
 
 export const ASSISTANT_NAME = process.env.ASSISTANT_NAME || envConfig.ASSISTANT_NAME || 'Andy';
@@ -108,3 +109,7 @@ export const TELEGRAM_BOT_POOL = (process.env.TELEGRAM_BOT_POOL || envConfig.TEL
 
 export const SCREEN_MARKET_GUIDED_HOST =
   (process.env.SCREEN_MARKET_GUIDED_HOST || envConfig.SCREEN_MARKET_GUIDED_HOST || 'false') === 'true';
+
+/** Host-owned stock database receiving sanitized agent portfolio snapshots. */
+export const PORTFOLIO_SNAPSHOT_DB_PATH =
+  process.env.PORTFOLIO_SNAPSHOT_DB_PATH || envConfig.PORTFOLIO_SNAPSHOT_DB_PATH || '';

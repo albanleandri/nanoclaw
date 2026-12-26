@@ -18,6 +18,7 @@ const JSON_COLUMNS = new Set([
   'packages_npm',
   'additional_mounts',
   'shared_resources',
+  'capability_grants',
 ]);
 
 export function getContainerConfig(agentGroupId: string): ContainerConfigRow | undefined {
@@ -36,14 +37,14 @@ export function createContainerConfig(config: ContainerConfigRow): void {
       `INSERT INTO container_configs (
         agent_group_id, provider_profile_id, provider, model, effort, image_tag, assistant_name,
         max_messages_per_prompt, skills, mcp_servers, packages_apt, packages_npm,
-        additional_mounts, cli_scope, shared_resources, updated_at
+        additional_mounts, cli_scope, shared_resources, capability_grants, updated_at
       ) VALUES (
         @agent_group_id, @provider_profile_id, @provider, @model, @effort, @image_tag, @assistant_name,
         @max_messages_per_prompt, @skills, @mcp_servers, @packages_apt, @packages_npm,
-        @additional_mounts, @cli_scope, @shared_resources, @updated_at
+        @additional_mounts, @cli_scope, @shared_resources, @capability_grants, @updated_at
       )`,
     )
-    .run({ provider_profile_id: null, ...config });
+    .run({ provider_profile_id: null, capability_grants: '[]', ...config });
 }
 
 /** Create an empty config row with sensible defaults. Idempotent — no-ops if row exists. */
@@ -96,7 +97,14 @@ export function updateContainerConfigScalars(
 /** Overwrite a JSON column wholesale. Used for skills, mcp_servers, packages_*, additional_mounts. */
 export function updateContainerConfigJson(
   agentGroupId: string,
-  column: 'skills' | 'mcp_servers' | 'packages_apt' | 'packages_npm' | 'additional_mounts' | 'shared_resources',
+  column:
+    | 'skills'
+    | 'mcp_servers'
+    | 'packages_apt'
+    | 'packages_npm'
+    | 'additional_mounts'
+    | 'shared_resources'
+    | 'capability_grants',
   value: unknown,
 ): void {
   if (!JSON_COLUMNS.has(column)) throw new Error(`Invalid JSON column: ${column}`);

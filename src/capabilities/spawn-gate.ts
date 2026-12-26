@@ -2,6 +2,7 @@ import type { ContainerConfig } from '../container-config.js';
 import type { AgentRuntimeDescriptor } from '../providers/runtime-descriptor.js';
 import type { AvailabilityContext } from './availability.js';
 import type { AgentCapabilityProfile } from './session-runtime-plan.js';
+import { requireCapability } from './capability-registry.js';
 
 export function runtimeSupportsTools(runtime: AgentRuntimeDescriptor): boolean {
   return runtime.capabilities.mcp !== 'none' && runtime.capabilities.toolCalling !== 'none';
@@ -46,6 +47,10 @@ export function deriveCapabilityProfile(config: ContainerConfig): AgentCapabilit
   if (Object.keys(config.mcpServers ?? {}).includes('browser')) {
     requested.push('web.browse');
     allowDegraded.push('web.browse');
+  }
+  for (const id of config.capabilityGrants ?? []) {
+    requireCapability(id);
+    if (!requested.includes(id)) requested.push(id);
   }
   return { requested, allowDegraded };
 }

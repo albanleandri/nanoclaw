@@ -205,6 +205,27 @@ describe('collectInstructionSections', () => {
     expect(moduleIds).toEqual(['module-core', 'module-interactive', 'module-scheduling']);
   });
 
+  it('advertises portfolio publication instructions only to the granted session', () => {
+    const projectRoot = tempProject();
+    writeFile(
+      projectRoot,
+      'container/agent-runner/src/mcp-tools/portfolio-publisher.instructions.md',
+      'relative portfolio only',
+    );
+
+    const withoutGrant = collectInstructionSections({ projectRoot, profile: profile(), capabilityIds: [] });
+    expect(withoutGrant.map((section) => section.id)).not.toContain('module-portfolio-publisher');
+
+    const withGrant = collectInstructionSections({
+      projectRoot,
+      profile: profile(),
+      capabilityIds: ['portfolio.publish-snapshot'],
+    });
+    expect(withGrant).toContainEqual(
+      expect.objectContaining({ id: 'module-portfolio-publisher', containerPath: expect.any(String) }),
+    );
+  });
+
   it('does not advertise a shared resource whose mount source is absent', () => {
     const projectRoot = tempProject();
     // `present` has a backing dir; `missing` does not.

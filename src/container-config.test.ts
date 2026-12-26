@@ -42,4 +42,9 @@ describe('configFromDb sharedResources mapping', () => {
     const row = baseRow({ shared_resources: '[]' });
     expect(configFromDb(row, group).sharedResources).toEqual([]);
   });
+
+  it('parses explicit additive capability grants', () => {
+    const row = baseRow({ capability_grants: '["portfolio.publish-snapshot"]' });
+    expect(configFromDb(row, group).capabilityGrants).toEqual(['portfolio.publish-snapshot']);
+  });
 });

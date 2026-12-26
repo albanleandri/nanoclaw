@@ -27,6 +27,7 @@ export interface ContainerConfigRow {
   additional_mounts: string; // JSON: AdditionalMountConfig[]
   cli_scope: string; // 'disabled' | 'group' | 'global'
   shared_resources: string; // JSON: string[] - always explicit, never 'all'
+  capability_grants?: string; // JSON: explicit additive capability ids
   updated_at: string;
 }
 

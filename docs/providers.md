@@ -109,6 +109,12 @@ policy has no candidate profiles and keeps fallback disabled.
 
 Before spawn, the host compiles a session runtime plan from code-owned capability manifests, the selected runtime descriptor, policy, and deterministic local availability checks. The built-ins cover message delivery, scheduling, durable jobs and agent tasks, agent management, self-modification, CLI dispatch, browser access, configured external MCP access, workspace editing, and the bounded RTK-backed `runtime.shell` capability.
 
+Groups may also carry explicit additive capability grants in their DB-backed
+container configuration. These grants are validated against the code-owned
+registry and compiled through the same fail-closed path; they are intended for
+narrow authority such as `portfolio.publish-snapshot`, not for replacing the
+default capability profile.
+
 Required capability loss throws before container materialization. Explicitly optional loss is recorded as rejected instead. Claude, Codex, and OpenCode/Lumo receive the compiled plan in runtime JSON; their NanoClaw MCP subprocess filters tool discovery and calls by capability ID, and configured external servers are attached only with the compiled external-MCP grant. The `openai-protocol-loop` runtime always receives an empty `mcpServers` map; verified tools are supplied only through compiled `protocol-tool` bindings.
 
 `runtime.shell` resolves through the built-in NanoClaw MCP server for the native

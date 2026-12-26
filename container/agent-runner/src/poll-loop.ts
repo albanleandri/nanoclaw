@@ -94,6 +94,8 @@ export interface PollLoopConfig {
   stopSignal?: AbortSignal;
   /** Override for tests; production uses POST_RESULT_IDLE_EXIT_MS. */
   idleExitMs?: number;
+  /** Host-compiled capability IDs; deterministic script delivery requires send-message. */
+  grantedCapabilities?: ReadonlySet<string>;
 }
 
 export function runnerIdleExpired(idleSinceMs: number, nowMs: number, idleExitMs: number): boolean {
@@ -235,7 +237,9 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     let skipped: Array<{ id: string; reason: string }> = [];
     // MODULE-HOOK:scheduling-pre-task:start
     const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
-    const preTask = await applyPreTaskScripts(normalMessages);
+    const preTask = await applyPreTaskScripts(normalMessages, {
+      allowDelivery: config.grantedCapabilities?.has('nanoclaw.send-message') === true,
+    });
     keep = preTask.keep;
     skipped = preTask.skipped;
     if (skipped.length > 0) {
@@ -283,6 +287,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
         stopSignal: config.stopSignal,
         onInitialBatchTerminal: persistInitialBatchResult,
         midTurnCompleteDelivery: config.provider.textDelivery === 'mid-turn-complete',
+        allowTaskScriptDelivery: config.grantedCapabilities?.has('nanoclaw.send-message') === true,
       });
       orchestrationResult = result;
       if (result.continuation && result.continuation !== continuation) {
@@ -438,6 +443,8 @@ interface ProcessQueryOptions {
   onInitialBatchTerminal?: (result: QueryResult) => void;
   /** Use streamed assistant text as the sole content-delivery door. */
   midTurnCompleteDelivery?: boolean;
+  /** Permit pre-task follow-ups to enqueue ACL-resolved deterministic text. */
+  allowTaskScriptDelivery?: boolean;
 }
 
 export async function processQuery(
@@ -609,7 +616,9 @@ export async function processQuery(
         let skipped: Array<{ id: string; reason: string }> = [];
         // MODULE-HOOK:scheduling-pre-task-followup:start
         const { applyPreTaskScripts } = await import('./scheduling/task-script.js');
-        const preTask = await applyPreTaskScripts(newMessages);
+        const preTask = await applyPreTaskScripts(newMessages, {
+          allowDelivery: opts.allowTaskScriptDelivery === true,
+        });
         keep = preTask.keep;
         skipped = preTask.skipped;
         if (skipped.length > 0) {

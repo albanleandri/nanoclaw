@@ -129,6 +129,7 @@ async function main(): Promise<void> {
     providerStateKey: config.runtimeStateKey,
     cwd: CWD,
     systemContext: { instructions },
+    grantedCapabilities,
   });
 }
 

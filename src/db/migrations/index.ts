@@ -33,6 +33,7 @@ import { migration033 } from './033-agent-group-memory-control.js';
 import { migration034 } from './034-shared-resource-control.js';
 import { migration035 } from './035-host-integrations.js';
 import { migration036 } from './036-choice-interactions.js';
+import { migration037 } from './037-capability-grants.js';
 import { moduleApprovalsPendingApprovals } from './module-approvals-pending-approvals.js';
 import { moduleApprovalsTitleOptions } from './module-approvals-title-options.js';
 
@@ -77,6 +78,7 @@ export const migrations: readonly Migration[] = [
   migration034,
   migration035,
   migration036,
+  migration037,
 ];
 
 export function runMigrations(db: Database.Database, plan: readonly Migration[] = migrations): void {

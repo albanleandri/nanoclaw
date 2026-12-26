@@ -10,10 +10,9 @@ import fs from 'fs';
 import path from 'path';
 
 import { getCurrentInReplyTo } from '../current-batch.js';
-import { findByName, getAllDestinations } from '../destinations.js';
 import { getMessageIdBySeq, getRoutingBySeq, writeMessageOut } from '../db/messages-out.js';
-import { getSessionRouting } from '../db/session-routing.js';
 import { stripInternalTags } from '../formatter.js';
+import { enqueueTextMessage, resolveTextRouting } from '../outbound-text.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -31,78 +30,6 @@ function ok(text: string) {
 
 function err(text: string) {
   return { content: [{ type: 'text' as const, text: `Error: ${text}` }], isError: true };
-}
-
-function destinationList(): string {
-  const all = getAllDestinations();
-  if (all.length === 0) return '(none)';
-  return all.map((d) => d.name).join(', ');
-}
-
-/**
- * Resolve a destination name to routing fields.
- *
- * If `to` is omitted, use the session's default reply routing (channel +
- * thread the conversation is in) — the agent replies in place.
- *
- * If `to` is specified, look up the named destination. If it resolves to
- * the same channel the session is bound to, the session's thread_id is
- * preserved so replies land in the correct thread. Otherwise thread_id
- * is null (a cross-destination send starts a new conversation).
- */
-function resolveRouting(
-  to: string | undefined,
-): { channel_type: string; platform_id: string; thread_id: string | null; resolvedName: string } | { error: string } {
-  if (!to) {
-    const session = getSessionRouting();
-    // Task sessions have no origin chat — "reply in place" is meaningless and
-    // the single-destination shortcut below would silently pick an arbitrary
-    // target. One-door rule: a task fire must name its destination.
-    // Driven by the host-stamped is_task flag (session_routing); the thread
-    // prefix check is only a fallback for hosts that predate the stamp.
-    // (Prefix mirrors TASKS_SYSTEM_THREAD_ID on the host, src/db/sessions.ts —
-    // the two runtimes share no modules.)
-    if (session.is_task === 1 || session.thread_id?.startsWith('system:tasks')) {
-      return {
-        error: `This is a task session — pass to=<destination> explicitly. Options: ${destinationList()}`,
-      };
-    }
-    // Default: reply to whatever thread/channel this session is bound to.
-    if (session.channel_type && session.platform_id) {
-      return {
-        channel_type: session.channel_type,
-        platform_id: session.platform_id,
-        thread_id: session.thread_id,
-        resolvedName: '(current conversation)',
-      };
-    }
-    // No session routing (e.g., agent-shared or internal-only agent) —
-    // fall back to the legacy single-destination shortcut.
-    const all = getAllDestinations();
-    if (all.length === 0) return { error: 'No destinations configured.' };
-    if (all.length > 1) {
-      return {
-        error: `You have multiple destinations — specify "to". Options: ${all.map((d) => d.name).join(', ')}`,
-      };
-    }
-    to = all[0].name;
-  }
-  const dest = findByName(to);
-  if (!dest) return { error: `Unknown destination "${to}". Known: ${destinationList()}` };
-  if (dest.type === 'channel') {
-    // If the destination is the same channel the session is bound to,
-    // preserve the thread_id so replies land in the correct thread.
-    const session = getSessionRouting();
-    const threadId =
-      session.channel_type === dest.channelType && session.platform_id === dest.platformId ? session.thread_id : null;
-    return {
-      channel_type: dest.channelType!,
-      platform_id: dest.platformId!,
-      thread_id: threadId,
-      resolvedName: to,
-    };
-  }
-  return { channel_type: 'agent', platform_id: dest.agentGroupId!, thread_id: null, resolvedName: to };
 }
 
 export const sendMessage: McpToolDefinition = {
@@ -131,32 +58,17 @@ export const sendMessage: McpToolDefinition = {
     },
   },
   async handler(args) {
-    const rawText = args.text as string;
-    if (!rawText) return err('text is required');
-    const text = stripInternalTags(rawText);
-    if (!text) return ok('Internal-only message suppressed');
-
-    const routing = resolveRouting(args.to as string | undefined);
-    if ('error' in routing) return err(routing.error);
-
-    const id = generateId();
-    const contentObj: Record<string, unknown> = { text };
-    if (args.sender !== undefined) contentObj.sender = args.sender as string;
-    if (args.bot_index !== undefined) contentObj.bot_index = args.bot_index as number;
-
-    const seq = writeMessageOut({
-      id,
-      in_reply_to: getCurrentInReplyTo(),
-      kind: 'chat',
-      platform_id: routing.platform_id,
-      channel_type: routing.channel_type,
-      thread_id: routing.thread_id,
-      content: JSON.stringify(contentObj),
+    const result = enqueueTextMessage({
+      to: args.to as string | undefined,
+      text: args.text as string,
+      sender: args.sender as string | undefined,
+      botIndex: args.bot_index as number | undefined,
     });
-
-    log(`send_message: #${seq} → ${routing.resolvedName}`);
+    if (!result.ok) return err(result.error);
+    if (result.suppressed) return ok('Internal-only message suppressed');
+    log(`send_message: #${result.seq} → ${result.resolvedName}`);
     return ok(
-      `Message sent to ${routing.resolvedName} (id: ${seq}). Do not send a separate success confirmation; report delivery status only if something failed or needs user action.`,
+      `Message sent to ${result.resolvedName} (id: ${result.seq}). Do not send a separate success confirmation; report delivery status only if something failed or needs user action.`,
     );
   },
 };
@@ -180,7 +92,7 @@ export const sendFile: McpToolDefinition = {
     const filePath = args.path as string;
     if (!filePath) return err('path is required');
 
-    const routing = resolveRouting(args.to as string | undefined);
+    const routing = resolveTextRouting(args.to as string | undefined);
     if ('error' in routing) return err(routing.error);
 
     const resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve('/workspace/agent', filePath);
@@ -204,9 +116,9 @@ export const sendFile: McpToolDefinition = {
       id,
       in_reply_to: getCurrentInReplyTo(),
       kind: 'chat',
-      platform_id: routing.platform_id,
-      channel_type: routing.channel_type,
-      thread_id: routing.thread_id,
+      platform_id: routing.platformId,
+      channel_type: routing.channelType,
+      thread_id: routing.threadId,
       content: JSON.stringify({ text: (args.text as string) || '', files: [filename] }),
     });
 

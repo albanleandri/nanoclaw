@@ -8,5 +8,6 @@ import './jobs.js';
 import './agent-tasks.js';
 import './session-search.js';
 import './shell.js';
+import './portfolio-publisher.js';
 
 export { listRegisteredToolDefinitions } from './server.js';

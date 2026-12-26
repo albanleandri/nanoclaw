@@ -35,4 +35,12 @@ describe('built-in capabilities', () => {
       }),
     ]);
   });
+
+  it('keeps portfolio publication outside the default profile as an explicit grant', () => {
+    const capability = getCapability('portfolio.publish-snapshot');
+    expect(capability?.mcpTools).toEqual(['publish_portfolio_snapshot']);
+    expect(capability?.adapters).toContainEqual(
+      expect.objectContaining({ kind: 'host-action', entrypoint: 'host:publish-portfolio-snapshot' }),
+    );
+  });
 });

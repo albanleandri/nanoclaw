@@ -864,9 +864,14 @@ For `task` kind messages with a `script` field in the content:
 
 1. Agent-runner writes the script to a temp file
 2. Executes with `bash` (30s timeout)
-3. Parses last line of stdout as JSON: `{ wakeAgent: boolean, data?: unknown }`
-4. If `wakeAgent === false`: mark message as completed, don't invoke the provider
-5. If `wakeAgent === true`: enrich the prompt with script output, then invoke the provider
+3. Parses the last stdout line as JSON: `{ wakeAgent: boolean, data?: unknown, delivery?: {to, text}, failed?: boolean }`
+4. With `wakeAgent === false`, an optional single delivery is bounded to 64 KiB,
+   requires the compiled `nanoclaw.send-message` capability, resolves through
+   the destination ACL, and enters the normal outbound queue without inference
+5. `failed === true` records `script-skip:error` after any fixed operator notice
+   is queued, activating recurrence backoff; otherwise `wakeAgent === false`
+   marks the occurrence completed
+6. If `wakeAgent === true`: enrich the prompt with script output, then invoke the provider
 
 ### Transcript Archiving
 

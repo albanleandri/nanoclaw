@@ -76,6 +76,86 @@ describe('script-skip ack chain (container leg)', () => {
   });
 });
 
+describe('deterministic task-script delivery', () => {
+  function addDestination(name = 'signal-portfolio') {
+    getInboundDb()
+      .prepare(
+        `INSERT INTO destinations (name, display_name, type, channel_type, platform_id)
+         VALUES (?, ?, 'channel', 'signal', 'group:test')`,
+      )
+      .run(name, name);
+    getInboundDb()
+      .prepare(
+        `INSERT INTO session_routing (id, channel_type, platform_id, thread_id, is_task)
+         VALUES (1, NULL, NULL, 'system:tasks:test', 1)`,
+      )
+      .run();
+  }
+
+  it('queues one exact ACL-resolved message without waking the provider', async () => {
+    addDestination();
+    insertTask('t-deliver', `echo '{"wakeAgent":false,"delivery":{"to":"signal-portfolio","text":"weekly report"}}'`);
+
+    const { keep, skipped } = await applyPreTaskScripts(getPendingMessages(), { allowDelivery: true });
+
+    expect(keep).toHaveLength(0);
+    expect(skipped).toEqual([{ id: 't-deliver', reason: 'gated' }]);
+    expect(
+      getOutboundDb().prepare("SELECT channel_type, platform_id, content FROM messages_out WHERE kind='chat'").get(),
+    ).toEqual({
+      channel_type: 'signal',
+      platform_id: 'group:test',
+      content: JSON.stringify({ text: 'weekly report' }),
+    });
+  });
+
+  it('fails closed when send-message was not compiled for the session', async () => {
+    addDestination();
+    insertTask(
+      't-no-capability',
+      `echo '{"wakeAgent":false,"delivery":{"to":"signal-portfolio","text":"weekly report"}}'`,
+    );
+
+    const { keep, skipped } = await applyPreTaskScripts(getPendingMessages());
+
+    expect(keep).toHaveLength(0);
+    expect(skipped).toEqual([{ id: 't-no-capability', reason: 'error' }]);
+    expect(getOutboundDb().prepare('SELECT COUNT(*) AS count FROM messages_out').get()).toEqual({ count: 0 });
+  });
+
+  it('can enqueue a fixed operator notice and still fail the occurrence for backoff', async () => {
+    addDestination('pinova-lumo');
+    insertTask(
+      't-failed',
+      `echo '{"wakeAgent":false,"failed":true,"delivery":{"to":"pinova-lumo","text":"report failed"}}'`,
+    );
+
+    const { skipped } = await applyPreTaskScripts(getPendingMessages(), { allowDelivery: true });
+
+    expect(skipped).toEqual([{ id: 't-failed', reason: 'error' }]);
+    markScriptSkipped(skipped);
+    expect(ackStatus('t-failed')).toBe('script-skip:error');
+    expect(getOutboundDb().prepare("SELECT content FROM messages_out WHERE kind='chat'").get()).toEqual({
+      content: JSON.stringify({ text: 'report failed' }),
+    });
+  });
+
+  it('rejects unknown destinations and delivery combined with a provider wake', async () => {
+    addDestination();
+    insertTask('t-unknown', `echo '{"wakeAgent":false,"delivery":{"to":"other","text":"x"}}'`);
+    insertTask('t-double', `echo '{"wakeAgent":true,"delivery":{"to":"signal-portfolio","text":"duplicate"}}'`);
+
+    const { keep, skipped } = await applyPreTaskScripts(getPendingMessages(), { allowDelivery: true });
+
+    expect(keep).toHaveLength(0);
+    expect(skipped).toEqual([
+      { id: 't-unknown', reason: 'error' },
+      { id: 't-double', reason: 'error' },
+    ]);
+    expect(getOutboundDb().prepare('SELECT COUNT(*) AS count FROM messages_out').get()).toEqual({ count: 0 });
+  });
+});
+
 // Ported from upstream 571d81d0: a timeout used to log the same generic
 // "Command failed" as a script that exited non-zero.
 describe('a timed-out script is reported as a timeout', () => {

@@ -641,9 +641,11 @@ registerResource({
         `Requires --prompt plus EITHER --recurrence (recurring; first run derived from the cron grid) OR --process-after (one-shot, ISO 8601 or naive local). Always pass --name for a readable id.\n\n` +
         `--script contract (pre-task gate, runs BEFORE the agent wakes):\n` +
         `  bash, 30s timeout, 1MB output cap. Its LAST stdout line must be JSON:\n` +
-        `    {"wakeAgent": <bool>, "data": {...}}\n` +
+        `    {"wakeAgent": <bool>, "data": {...}, "delivery"?: {"to": "name", "text": "exact text"}, "failed"?: <bool>}\n` +
         `  wakeAgent=false marks the run handled without waking the agent (zero tokens);\n` +
         `  wakeAgent=true wakes the agent with data attached to the prompt.\n` +
+        `  With wakeAgent=false, one optional delivery can enqueue exact text through the normal destination ACL without inference.\n` +
+        `  failed=true records a failed occurrence and activates recurrence backoff after any delivery is queued.\n` +
         `  DO: print the JSON as the very last line, exit 0, keep data small (a summary, not a dump).\n` +
         `  DON'T: print anything after the JSON, prompt for input, or rely on state from previous runs.\n` +
         `  Always test with bash -c '<script>' before scheduling.\n` +
@@ -653,7 +655,7 @@ registerResource({
         `carries a --script gate (the script decides whether each fire needs you — a gated fire that\n` +
         `finds nothing costs zero tokens) or you pass --dangerously-override-recurrence-limit after\n` +
         `the user explicitly confirmed they want an ungated frequent task.\n\n` +
-        `Failure backoff: a script that ERRORS repeatedly backs the series off (2,4,8,…60 min between fires; each errored fire counts as a failed run); after 8 consecutive failures the series is auto-paused with a note in its run log — fix the script, then \`ncl tasks resume <id>\`. A deliberate wakeAgent=false is a normal run and never backs off. \`ncl tasks get <id>\` shows failed_runs and the run log.`,
+        `Failure backoff: a script that ERRORS or returns failed=true repeatedly backs the series off (2,4,8,…60 min between fires; each failed fire counts as a failed run); after 8 consecutive failures the series is auto-paused with a note in its run log — fix the script, then \`ncl tasks resume <id>\`. A deliberate wakeAgent=false is a normal run and never backs off. \`ncl tasks get <id>\` shows failed_runs and the run log.`,
       args: [
         {
           name: 'name',

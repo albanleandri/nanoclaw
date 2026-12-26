@@ -45,6 +45,8 @@ export interface ContainerConfig {
   additionalMounts: AdditionalMountConfig[];
   skills: string[] | 'all';
   sharedResources?: string[];
+  /** Explicit additive capabilities granted to this agent group. */
+  capabilityGrants?: string[];
   cliScope?: 'disabled' | 'group' | 'global';
   provider?: string;
   providerProfileId?: string;
@@ -74,6 +76,7 @@ export function configFromDb(row: ContainerConfigRow, group: AgentGroup): Contai
     additionalMounts: JSON.parse(row.additional_mounts) as AdditionalMountConfig[],
     skills: JSON.parse(row.skills) as string[] | 'all',
     sharedResources: JSON.parse(row.shared_resources) as string[],
+    capabilityGrants: JSON.parse(row.capability_grants ?? '[]') as string[],
     cliScope: row.cli_scope === 'disabled' || row.cli_scope === 'global' ? row.cli_scope : 'group',
     provider: row.provider ?? undefined,
     providerProfileId: row.provider_profile_id ?? undefined,

@@ -13,6 +13,33 @@ the NanoClaw host or Bun agent-runner. When present, follow
 Do not improvise a same-user or agent-container fallback. An authorized agent
 may receive only the exact sanitized `portfolio-sync.db` file read-only.
 
+## Privacy-preserving agent portfolio publication
+
+The host can accept a complete, sanitized relative snapshot from one explicitly
+authorized group. Set the absolute host path to the stock-analysis database:
+
+```bash
+PORTFOLIO_SNAPSHOT_DB_PATH=/absolute/path/to/investments.db
+```
+
+Apply the capability only to the group that owns position truth, then restart
+that group so its compiled session plan changes:
+
+```bash
+ncl groups config set-capability-grants \
+  --id <agent-group-id> \
+  --capability-grants '["portfolio.publish-snapshot"]'
+ncl groups restart --id <agent-group-id>
+```
+
+The tool and host accept only rounded portfolio weights, percentage returns,
+per-share average purchase prices, security identity, and bounded change
+metadata. Shares, current prices, position/account values, total cost basis,
+absolute P&L, notes, arbitrary metadata, partial snapshots, and unknown fields
+are rejected. The host re-checks the group grant before writing. A successful
+snapshot marks current holdings as portfolio-priority candidates; closed
+positions lose that priority.
+
 ## Build
 
 ```bash
@@ -371,6 +398,9 @@ because the image runs as `node` and the shell executor spawns in
 - If the provider returns a classified quota/auth error, or a recognized bare
   429/401 result, the runner writes a short user-facing notification instead
   of failing silently.
+- OpenCode classifies Proton Lumo error code `2011` / "no API credit remaining"
+  as quota before generic HTTP 429 handling, so scheduled occurrences fail and
+  back off instead of being acknowledged as successful exceptions.
 - For scheduled task fires, credential and quota failures are recorded as
   failed occurrences and the recurrence is re-armed with exponential backoff.
   This prevents an authentication error returned as result text from being

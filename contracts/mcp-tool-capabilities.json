@@ -96,6 +96,10 @@
     "toolName": "send_message"
   },
   {
+    "capabilityId": "portfolio.publish-snapshot",
+    "toolName": "publish_portfolio_snapshot"
+  },
+  {
     "capabilityId": "runtime.shell",
     "toolName": "run_shell"
   }
