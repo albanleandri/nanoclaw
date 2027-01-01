@@ -13,6 +13,22 @@ the NanoClaw host or Bun agent-runner. When present, follow
 Do not improvise a same-user or agent-container fallback. An authorized agent
 may receive only the exact sanitized `portfolio-sync.db` file read-only.
 
+## Optional owned-position watch
+
+The private investing skill can use authorized agent snapshots to maintain
+research and decisions for held stocks. The private stock skill's
+`instructions/owned-positions.md` documents the review and evidence workflow.
+Use its `owned_positions.py status` command with the actual mounted investments
+DB to see listing identity exceptions, coverage gaps, upcoming catalysts, and
+valuation-level flags. Schedule it separately from the broker risk report and
+from the daily new-candidate queue. Keep portfolio review delivery within the
+stock agent's existing destination grants.
+
+The recurring watch focuses on material changes to company fundamentals and
+outside developments that affect a held business. Valuation levels can inform
+an investment review. A price move or price-level flag by itself does not
+trigger a weekday message.
+
 ## Privacy-preserving agent portfolio publication
 
 The host can accept a complete, sanitized relative snapshot from one explicitly
