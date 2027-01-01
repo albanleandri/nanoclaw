@@ -20,6 +20,10 @@ Multiple channels feed into the same conversation. The agent sees all messages f
 
 **Technical:** Both messaging groups are wired to the same agent group with `session_mode: 'agent-shared'`. Session resolution looks up by agent group ID only, ignoring the messaging group — so all channels converge on one session.
 
+Replies still follow the chat and thread that started the turn. When a request
+asks the agent to post to another chat, the agent can send the content there
+and confirm it briefly in the requesting conversation.
+
 ---
 
 ### 2. Same Agent, Separate Sessions

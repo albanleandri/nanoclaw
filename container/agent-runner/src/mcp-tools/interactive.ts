@@ -7,7 +7,7 @@
 import { findQuestionResponse, markCompleted } from '../db/messages-in.js';
 import { getCurrentInReplyTo } from '../current-batch.js';
 import { writeMessageOut } from '../db/messages-out.js';
-import { getSessionRouting } from '../db/session-routing.js';
+import { getReplyRouting } from '../db/session-routing.js';
 import { cardPartProblems } from './card-parts.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
@@ -26,7 +26,7 @@ function generateOpaqueId(bytes = 9): string {
 }
 
 function routing() {
-  return getSessionRouting();
+  return getReplyRouting();
 }
 
 function ok(text: string) {

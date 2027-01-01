@@ -59,7 +59,9 @@ describe('destinationLabel — channel type + display name labeling', () => {
   });
 
   it('omits the display name when it duplicates the local name', () => {
-    seedDestinations([{ name: 'boss', type: 'channel', channel_type: 'telegram', platform_id: 'c', display_name: 'boss' }]);
+    seedDestinations([
+      { name: 'boss', type: 'channel', channel_type: 'telegram', platform_id: 'c', display_name: 'boss' },
+    ]);
     expect(buildDestinationsSection()).toContain('`boss` (telegram)');
   });
 
@@ -83,6 +85,7 @@ describe('buildSystemPromptAddendum — multi-destination routing guidance', () 
 
     expect(prompt).toContain('default to addressing the destination it came `from`');
     expect(prompt).toContain('from="name"');
+    expect(prompt).toContain('confirm briefly in the requesting conversation');
     expect(prompt).toContain('`casa`');
     expect(prompt).toContain('`whatsapp-mg-17780`');
   });
@@ -94,8 +97,8 @@ describe('buildSystemPromptAddendum — multi-destination routing guidance', () 
 
     expect(prompt).toContain('Wrap each delivered message');
     expect(prompt).toContain('<message to="name">');
-    expect(prompt).toContain('do not send a separate visible confirmation');
-    expect(prompt).toContain('Only report delivery status when delivery failed');
+    expect(prompt).toContain('delivers the answer to the requester');
+    expect(prompt).toContain('for private success notes');
     expect(prompt).toContain('`casa`');
   });
 
@@ -113,8 +116,8 @@ describe('buildSystemPromptAddendum — multi-destination routing guidance', () 
 
     expect(prompt).toContain('Wrap each delivered message');
     expect(prompt).toContain('<message to="name">');
-    expect(prompt).toContain('do not send a separate visible confirmation');
-    expect(prompt).toContain('Only report delivery status when delivery failed');
+    expect(prompt).toContain('delivers the answer to the requester');
+    expect(prompt).toContain('for private success notes');
     expect(prompt).toContain('default to addressing the destination it came `from`');
     expect(prompt).toContain('`casa`');
   });

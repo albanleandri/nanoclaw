@@ -142,14 +142,12 @@ export interface RoutingContext {
 
 /**
  * Extract routing context from a batch of messages.
- * Uses the first message's routing fields.
+ * The first waking request is the reply target. Context rows and failure
+ * notices can accompany that request without taking over its route.
  */
 export function extractRouting(messages: MessageInRow[]): RoutingContext {
   const waking = messages.filter((m) => m.trigger !== 0);
-  // A batch that opens with a failure notice routes by its first real waking
-  // message, so a failure answers the requester, not the agent that failed.
-  const preferred = messages[0] && isFailureNotice(messages[0]) ? waking.find((m) => !isFailureNotice(m)) : undefined;
-  const first = preferred ?? messages[0];
+  const first = waking.find((m) => !isFailureNotice(m)) ?? waking[0] ?? messages[0];
   return {
     platformId: first?.platform_id ?? null,
     channelType: first?.channel_type ?? null,

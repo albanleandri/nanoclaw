@@ -1,4 +1,4 @@
-import { findByName, getAllDestinations, type DestinationEntry } from './destinations.js';
+import { findByName, findByRouting, getAllDestinations, type DestinationEntry } from './destinations.js';
 import {
   getPendingMessages,
   markProcessing,
@@ -189,8 +189,6 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
     const ids = messages.map((m) => m.id);
     markProcessing(ids);
 
-    const routing = extractRouting(messages);
-
     // Command handling: the host router gates filtered and unauthorized
     // admin commands before they reach the container. The only command
     // the runner handles directly is /clear (session reset).
@@ -206,9 +204,9 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
         writeMessageOut({
           id: generateId(),
           kind: 'chat',
-          platform_id: routing.platformId,
-          channel_type: routing.channelType,
-          thread_id: routing.threadId,
+          platform_id: msg.platform_id,
+          channel_type: msg.channel_type,
+          thread_id: msg.thread_id,
           content: JSON.stringify({ text: 'Session cleared.' }),
         });
         commandIds.push(msg.id);
@@ -255,6 +253,7 @@ export async function runPollLoop(config: PollLoopConfig): Promise<void> {
 
     // Format messages: known native/admin commands get raw text (only if
     // the provider natively handles slash commands), others get XML.
+    const routing = extractRouting(keep);
     const prompt = formatMessagesWithCommands(keep, config.provider.supportsNativeSlashCommands);
 
     log(`Processing ${keep.length} message(s), kinds: ${[...new Set(keep.map((m) => m.kind))].join(',')}`);
@@ -793,27 +792,33 @@ export async function processQuery(
         lastPostResultActivity = lastPostResultHeartbeat;
         clearAuthFailureNotice();
         const resultText = event.text ?? '';
-        // An empty result with nothing sent leaves the chat silent, so give one
-        // nudge that asks only for the answer. Task runs keep their log-only
-        // result; a turn woken only by a failure notice may need none. With a
-        // follow-up queued, a retry could not say which message it answers.
-        const needsAnswerNudge = (): boolean =>
-          answering &&
-          !done &&
-          !endedForCommand &&
-          !routing.taskFire &&
-          !routing.failureNoticeWake &&
-          !unwrappedNudged &&
-          queuedTurns.length === 0 &&
-          midTurnReplied === 0 &&
-          !repliedInWindow(turnStartSeq, routing);
+        // A follow-up already queued belongs to the next turn. Keep a
+        // recovery prompt out of that queue so it cannot answer the wrong turn.
+        const needsAnswerNudge = (): boolean => {
+          if (
+            !answering ||
+            done ||
+            endedForCommand ||
+            routing.taskFire ||
+            routing.failureNoticeWake ||
+            unwrappedNudged ||
+            queuedTurns.length > 0 ||
+            midTurnReplied > 0 ||
+            !routing.channelType ||
+            !routing.platformId
+          )
+            return false;
+          const result = resultText.trim();
+          if (result === '<internal>no reply needed</internal>') return false;
+          const rows = chatRowsInWindow(turnStartSeq, Infinity, true);
+          return (!result || rows.length > 0) && !rows.some((row) => answersBatch(row, routing));
+        };
         const pushAnswerNudge = (): void => {
           unwrappedNudged = true;
-          log('No-answer nudge pushed: empty result and nothing was sent this turn');
-          const names = getAllDestinations()
-            .map((destination) => destination.name)
-            .join(', ');
-          pushRetry(buildNoAnswerNudge(names), { after: turnStartSeq, upto: maxSeq() });
+          log('No-answer nudge pushed: no reply to the requesting conversation');
+          const origin = findByRouting(routing.channelType, routing.platformId);
+          const name = origin?.name ?? `unknown:${routing.channelType}:${routing.platformId}`;
+          pushRetry(buildNoAnswerNudge(name), { after: turnStartSeq, upto: maxSeq() });
         };
         if (resultText || event.isError === true) {
           const { hasUnwrapped, taskBlocks, undelivered } = dispatchResultText(resultText, routing, {
@@ -863,15 +868,8 @@ export async function processQuery(
             );
           }
 
-          // Whitespace-only text is no answer too. A wrapping retry takes
-          // precedence when there was non-whitespace text outside a block.
-          if (
-            event.isError !== true &&
-            !resultText.trim() &&
-            !hasUnwrapped &&
-            !willRetryTaskBlocks &&
-            needsAnswerNudge()
-          ) {
+          // The wrapping retry already handles content that was never sent.
+          if (event.isError !== true && !hasUnwrapped && !willRetryTaskBlocks && needsAnswerNudge()) {
             pushAnswerNudge();
           }
         } else if (needsAnswerNudge()) {
@@ -1125,30 +1123,48 @@ export function deliverMidTurnBlocks(
     const body = stripHarnessTagArtifacts(match[2].trim());
     const destination = resolveMessageDestination(destinationName, routing);
     if (!destination || !body) continue;
-    if (wasWrittenInSeqWindow(destination, body, turnStartSeq, segmentStartSeq)) {
+    const route = resolveMessageRoute(destination, routing);
+    if (wasWrittenInSeqWindow(route, body, turnStartSeq, segmentStartSeq)) {
       log(`Mid-turn <message to="${destinationName}"> repeats a same-turn send — skipped`);
       continue;
     }
-    if (wasWrittenInWindow(destination, body, nudgedWindow)) {
+    if (wasWrittenInWindow(route, body, nudgedWindow)) {
       log(`Mid-turn <message to="${destinationName}"> repeats the nudged turn — skipped`);
       continue;
     }
-    sendToDestination(destination, body, routing);
+    sendToDestination(route, body);
     delivered++;
-    if (answersBatch(destination, routing)) replied++;
+    if (answersBatch(route, routing)) replied++;
   }
   return { delivered, replied, tail };
 }
 
-function answersBatch(destination: DestinationEntry, routing: RoutingContext): boolean {
-  if (destination.type !== 'agent') return true;
-  return routing.channelType === 'agent' && routing.platformId === destination.agentGroupId;
+type MessageAddress = Pick<MessageOutRow, 'channel_type' | 'platform_id' | 'thread_id'>;
+type MessageRoute = MessageAddress & Pick<MessageOutRow, 'in_reply_to'>;
+
+function sameConversation(left: MessageAddress, right: MessageAddress): boolean {
+  return (
+    left.channel_type === right.channel_type &&
+    left.platform_id === right.platform_id &&
+    left.thread_id === right.thread_id
+  );
 }
 
-function chatRowsInWindow(afterSeq: number, uptoSeq = Infinity): MessageOutRow[] {
+function answersBatch(address: MessageAddress, routing: RoutingContext): boolean {
+  return sameConversation(address, {
+    channel_type: routing.channelType,
+    platform_id: routing.platformId,
+    thread_id: routing.threadId,
+  });
+}
+
+function chatRowsInWindow(afterSeq: number, uptoSeq = Infinity, includeCards = false): MessageOutRow[] {
   try {
     return getUndeliveredMessages().filter(
-      (message) => (message.seq ?? 0) > afterSeq && (message.seq ?? 0) <= uptoSeq && message.kind === 'chat',
+      (message) =>
+        (message.seq ?? 0) > afterSeq &&
+        (message.seq ?? 0) <= uptoSeq &&
+        (message.kind === 'chat' || (includeCards && message.kind === 'chat-sdk')),
     );
   } catch (err) {
     log(`Outbound lookup failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1156,59 +1172,28 @@ function chatRowsInWindow(afterSeq: number, uptoSeq = Infinity): MessageOutRow[]
   }
 }
 
-/**
- * Did this turn send a reply? Chat rows (text, files, reactions) and chat-sdk
- * rows (cards, questions) count, except a send to another agent (see
- * answersBatch). A lookup error counts as no reply, so it fails toward the
- * nudge.
- */
-function repliedInWindow(afterSeq: number, routing: RoutingContext): boolean {
-  try {
-    return getUndeliveredMessages().some(
-      (message) =>
-        (message.seq ?? 0) > afterSeq &&
-        (message.kind === 'chat' || message.kind === 'chat-sdk') &&
-        (message.channel_type !== 'agent' ||
-          (routing.channelType === 'agent' && message.platform_id === routing.platformId)),
-    );
-  } catch (err) {
-    log(`Outbound lookup failed: ${err instanceof Error ? err.message : String(err)}`);
-    return false;
-  }
-}
-
-/** Nudge for a chat turn that ended with no answer and sent nothing. */
-export function buildNoAnswerNudge(destinationNames: string): string {
+/** Ask for a reply in the conversation that started the turn. */
+export function buildNoAnswerNudge(destinationName: string): string {
   return (
-    '<system>Your turn ended without a reply: your final response was empty and no reply was sent. ' +
-    'Do not redo the work. Send your answer now in <message to="name">...</message>, ' +
-    'or write <internal>no reply needed</internal> if this message needs no answer. ' +
-    `Your destinations: ${escapePromptXml(destinationNames)}.</system>`
+    '<system>Your turn ended without a reply to the requester. Do not redo the work. ' +
+    `Send your answer in <message to="${escapePromptXml(destinationName)}">...</message>. ` +
+    'If you sent the requested content elsewhere, confirm it briefly here. ' +
+    'If the requester asked for silence, write <internal>no reply needed</internal>.</system>'
   );
 }
 
-function wasWrittenInSeqWindow(
-  destination: DestinationEntry,
-  body: string,
-  afterSeq: number,
-  uptoSeq: number,
-): boolean {
+function wasWrittenInSeqWindow(address: MessageAddress, body: string, afterSeq: number, uptoSeq: number): boolean {
   if (uptoSeq <= afterSeq) return false;
-  const platformId = destination.type === 'channel' ? destination.platformId! : destination.agentGroupId!;
-  const channelType = destination.type === 'channel' ? destination.channelType! : 'agent';
   const content = JSON.stringify({ text: body });
   return chatRowsInWindow(afterSeq, uptoSeq).some(
-    (message) =>
-      message.platform_id === platformId && message.channel_type === channelType && message.content === content,
+    (message) => sameConversation(message, address) && message.content === content,
   );
 }
 
-function wasWrittenInWindow(destination: DestinationEntry, body: string, window: SeqWindow | undefined): boolean {
+function wasWrittenInWindow(address: MessageAddress, body: string, window: SeqWindow | undefined): boolean {
   if (!window) return false;
-  const platformId = destination.type === 'channel' ? destination.platformId! : destination.agentGroupId!;
-  const channelType = destination.type === 'channel' ? destination.channelType! : 'agent';
   return chatRowsInWindow(window.after, window.upto).some((message) => {
-    if (message.platform_id !== platformId || message.channel_type !== channelType) return false;
+    if (!sameConversation(message, address)) return false;
     try {
       const content = JSON.parse(message.content) as { text?: unknown; operation?: unknown };
       return content.operation === undefined && typeof content.text === 'string' && content.text.trim() === body;
@@ -1342,24 +1327,24 @@ export function dispatchResultText(
       missed++;
       continue;
     }
-    if (!body) continue;
+    const route = resolveMessageRoute(dest, routing);
     if (options.suppressDelivery) {
       const repeat =
-        wasWrittenInWindow(dest, body, options.nudgedWindow) ||
-        wasWrittenInSeqWindow(dest, body, options.turnStartSeq, maxSeq());
+        wasWrittenInWindow(route, body, options.nudgedWindow) ||
+        wasWrittenInSeqWindow(route, body, options.turnStartSeq, maxSeq());
       if (!repeat) {
         scratchpadParts.push(`[not delivered — the result door does not send; to="${toName}"] ${body}`);
         missed++;
       }
       continue;
     }
-    if (wasWrittenInWindow(dest, body, options.nudgedWindow)) {
+    if (wasWrittenInWindow(route, body, options.nudgedWindow)) {
       log(`<message to="${toName}"> repeats the nudged turn — skipped`);
       continue;
     }
-    sendToDestination(dest, body, routing);
+    sendToDestination(route, body);
     sent++;
-    if (answersBatch(dest, routing)) replied++;
+    if (answersBatch(route, routing)) replied++;
   }
   if (lastIndex < text.length) {
     scratchpadParts.push(text.slice(lastIndex));
@@ -1448,23 +1433,25 @@ function parseUnknownDestinationName(name: string): { channelType: string; platf
   };
 }
 
-function sendToDestination(dest: DestinationEntry, body: string, routing: RoutingContext): void {
-  const platformId = dest.type === 'channel' ? dest.platformId! : dest.agentGroupId!;
-  const channelType = dest.type === 'channel' ? dest.channelType! : 'agent';
-  // Resolve thread_id per-destination from the most recent inbound message
-  // that came from this same channel+platform. In agent-shared sessions,
-  // different destinations have different thread contexts — using a single
-  // routing.threadId would stamp one channel's thread onto another.
-  const destRouting = resolveDestinationThread(channelType, platformId);
-  writeMessageOut({
-    id: generateId(),
-    in_reply_to: destRouting?.inReplyTo ?? routing.inReplyTo,
-    kind: 'chat',
-    platform_id: platformId,
+function resolveMessageRoute(destination: DestinationEntry, routing: RoutingContext): MessageRoute {
+  const platformId = destination.type === 'channel' ? destination.platformId! : destination.agentGroupId!;
+  const channelType = destination.type === 'channel' ? destination.channelType! : 'agent';
+  // The active request owns its own thread, even when a follow-up from
+  // another thread in the same chat has already been written to inbound.db.
+  const context =
+    channelType === routing.channelType && platformId === routing.platformId
+      ? routing
+      : resolveDestinationThread(channelType, platformId);
+  return {
     channel_type: channelType,
-    thread_id: destRouting?.threadId ?? null,
-    content: JSON.stringify({ text: body }),
-  });
+    platform_id: platformId,
+    thread_id: context?.threadId ?? null,
+    in_reply_to: context?.inReplyTo ?? routing.inReplyTo,
+  };
+}
+
+function sendToDestination(route: MessageRoute, body: string): void {
+  writeMessageOut({ ...route, id: generateId(), kind: 'chat', content: JSON.stringify({ text: body }) });
 }
 
 /**

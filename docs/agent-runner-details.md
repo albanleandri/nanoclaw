@@ -210,12 +210,17 @@ Retries carry a sequence window so a prior `send_message` or streamed block is
 not repeated. Providers without the declaration continue to deliver at the
 result boundary.
 
-For every provider, a successful chat turn that ends with an empty or
-whitespace-only result and has sent no reply gets one bounded recovery nudge.
-Task runs, failure-notice wakes, and turns with an already queued follow-up are
-not nudged; the last case avoids placing an ambiguous retry behind a newer
-request. A reply sent during the turn suppresses the nudge, while a send only
-to another agent does not count as answering the requester.
+Wrapped replies and default text and card tool sends use the active request's
+chat and thread, including when a newer request is already in the session DB.
+In a batch, the first waking request supplies the reply route. An agent that
+initiated the turn is also a valid reply destination.
+
+A successful chat turn can get one recovery nudge when it ends blank or has
+sent messages only to other conversations. The nudge names the requester and
+asks for the answer or a brief confirmation of an intentional send elsewhere.
+Reply detection and retry deduplication include the destination thread.
+Task runs, failure-notice wakes, and turns with an already queued follow-up
+skip this recovery so a nudge cannot answer a newer request.
 
 **Claude-specific features preserved inside the provider:**
 

@@ -123,7 +123,7 @@ export function buildDestinationsSection(): string {
   );
   lines.push('');
   lines.push(
-    'When replying to an incoming message, default to addressing the destination it came `from` (every inbound `<message>` tag carries a `from="name"` attribute). Pick a different destination when the request asks for it (e.g., "tell Laura that…").',
+    'When replying to an incoming message, default to addressing the destination it came `from` (every inbound `<message>` tag carries a `from="name"` attribute). If asked to send the content elsewhere, send it there and confirm briefly in the requesting conversation unless the requester asked for silence.',
   );
   lines.push('');
   lines.push(
@@ -131,7 +131,7 @@ export function buildDestinationsSection(): string {
   );
   lines.push('');
   lines.push(
-    'After `send_message` or `send_file` delivers the planned content, do not send a separate visible confirmation such as "sent", "delivered", "logged", or "done" to any main/default channel unless the user explicitly asked for that confirmation. Only report delivery status when delivery failed, was blocked, or needs user action. Use `<internal>...</internal>` for private success notes.',
+    'After `send_message` or `send_file` delivers the answer to the requester, use `<internal>...</internal>` for private success notes. Send any needed follow-up or delivery problem to the requesting conversation.',
   );
   return lines.join('\n');
 }

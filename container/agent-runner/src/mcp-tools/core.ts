@@ -11,6 +11,7 @@ import path from 'path';
 
 import { getCurrentInReplyTo } from '../current-batch.js';
 import { getMessageIdBySeq, getRoutingBySeq, writeMessageOut } from '../db/messages-out.js';
+import { getReplyRouting } from '../db/session-routing.js';
 import { enqueueTextMessage, resolveTextRouting } from '../outbound-text.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
@@ -57,12 +58,15 @@ export const sendMessage: McpToolDefinition = {
     },
   },
   async handler(args) {
-    const result = enqueueTextMessage({
-      to: args.to as string | undefined,
-      text: args.text as string,
-      sender: args.sender as string | undefined,
-      botIndex: args.bot_index as number | undefined,
-    });
+    const result = enqueueTextMessage(
+      {
+        to: args.to as string | undefined,
+        text: args.text as string,
+        sender: args.sender as string | undefined,
+        botIndex: args.bot_index as number | undefined,
+      },
+      getReplyRouting(),
+    );
     if (!result.ok) return err(result.error);
     if (result.suppressed) return ok('Internal-only message suppressed');
     log(`send_message: #${result.seq} → ${result.resolvedName}`);
@@ -91,7 +95,7 @@ export const sendFile: McpToolDefinition = {
     const filePath = args.path as string;
     if (!filePath) return err('path is required');
 
-    const routing = resolveTextRouting(args.to as string | undefined);
+    const routing = resolveTextRouting(args.to as string | undefined, getReplyRouting());
     if ('error' in routing) return err(routing.error);
 
     const resolvedPath = path.isAbsolute(filePath) ? filePath : path.resolve('/workspace/agent', filePath);

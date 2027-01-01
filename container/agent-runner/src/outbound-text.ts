@@ -31,9 +31,9 @@ export type TextMessageResult =
 
 export function resolveTextRouting(
   to: string | undefined,
+  session = getSessionRouting(),
 ): { channelType: string; platformId: string; threadId: string | null; resolvedName: string } | { error: string } {
   if (!to) {
-    const session = getSessionRouting();
     if (session.is_task === 1 || session.thread_id?.startsWith('system:tasks')) {
       return { error: `This is a task session — pass to=<destination> explicitly. Options: ${destinationList()}` };
     }
@@ -59,7 +59,6 @@ export function resolveTextRouting(
     if (!destination.channelType || !destination.platformId) {
       return { error: `Destination "${to}" has incomplete channel routing.` };
     }
-    const session = getSessionRouting();
     return {
       channelType: destination.channelType,
       platformId: destination.platformId,
@@ -74,12 +73,12 @@ export function resolveTextRouting(
   return { channelType: 'agent', platformId: destination.agentGroupId, threadId: null, resolvedName: to };
 }
 
-export function enqueueTextMessage(input: TextMessageInput): TextMessageResult {
+export function enqueueTextMessage(input: TextMessageInput, session = getSessionRouting()): TextMessageResult {
   if (!input.text) return { ok: false, error: 'text is required' };
   const text = stripInternalTags(input.text);
   if (!text) return { ok: true, suppressed: true };
 
-  const routing = resolveTextRouting(input.to);
+  const routing = resolveTextRouting(input.to, session);
   if ('error' in routing) return { ok: false, error: routing.error };
 
   const content: Record<string, unknown> = { text };
