@@ -1,3 +1,5 @@
+import { openInboundDb } from '../db/connection.js';
+import { markCompleted } from '../db/messages-in.js';
 import { writeMessageOut } from '../db/messages-out.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';
@@ -21,6 +23,40 @@ function ok(text: string) {
 
 function err(text: string) {
   return { content: [{ type: 'text' as const, text: `Error: ${text}` }], isError: true };
+}
+
+export type PublicationOutcome =
+  | { state: 'published'; positionCount: number }
+  | { state: 'rejected'; reason: string }
+  | { state: 'failed' }
+  | { state: 'unconfirmed' };
+
+/** Wait for the host's verdict on a queued snapshot. */
+export async function waitForPublicationOutcome(actionId: string, timeoutMs = 20_000): Promise<PublicationOutcome> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const db = openInboundDb();
+    try {
+      const row = db
+        .prepare('SELECT id, content FROM messages_in WHERE id = ?')
+        .get(`portfolio-snapshot-response:${actionId}`) as { id: string; content: string } | null;
+      if (row) {
+        markCompleted([row.id]);
+        const response = JSON.parse(row.content) as { ok?: boolean; positionCount?: number; error?: string };
+        return response.ok === true
+          ? { state: 'published', positionCount: response.positionCount ?? 0 }
+          : { state: 'rejected', reason: response.error ?? 'no reason given' };
+      }
+      // The host exhausted its retries without reaching a verdict.
+      if (db.prepare("SELECT 1 FROM delivered WHERE message_out_id = ? AND status = 'failed'").get(actionId)) {
+        return { state: 'failed' };
+      }
+    } finally {
+      db.close();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return { state: 'unconfirmed' };
 }
 
 /**
@@ -118,7 +154,20 @@ export const publishPortfolioSnapshot: McpToolDefinition = {
         positions: args.positions,
       }),
     });
-    return ok(`Portfolio snapshot queued for host validation (key: ${args.snapshot_key}).`);
+    const outcome = await waitForPublicationOutcome(actionId);
+    switch (outcome.state) {
+      case 'published':
+        return ok(`Portfolio snapshot published: ${outcome.positionCount} position(s) (key: ${args.snapshot_key}).`);
+      case 'rejected':
+        return err(
+          `snapshot NOT published. The host rejected it: ${outcome.reason}. ` +
+            'Correct genuine mistakes only; never alter true values to pass validation. Otherwise tell the user this reason.',
+        );
+      case 'failed':
+        return err('snapshot NOT published. The host could not store it; tell the user to check the host error log.');
+      case 'unconfirmed':
+        return err('publication is unconfirmed: the host did not answer in time. Do not report it as published.');
+    }
   },
 };
 

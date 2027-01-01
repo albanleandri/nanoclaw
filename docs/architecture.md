@@ -543,7 +543,8 @@ Examples include:
 - session search;
 - durable agent-to-agent tasks;
 - approved self-modification actions.
-- strictly sanitized relative portfolio snapshot publication for explicitly granted groups.
+- strictly sanitized relative portfolio snapshot publication for explicitly granted groups;
+  the tool waits for the host's accept/reject verdict and returns any rejection reason.
 
 Canonical tool calls emit redacted lifecycle audit events. Raw prompts, model
 output, secrets, and tool payloads are not copied into the audit log.

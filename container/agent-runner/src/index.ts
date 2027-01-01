@@ -31,7 +31,7 @@ import { buildSystemPromptAddendum } from './destinations.js';
 // Provider skills append imports to providers/index.ts.
 import './providers/index.js';
 import { createProvider, type ProviderName } from './providers/factory.js';
-import { runPollLoop } from './poll-loop.js';
+import { runUntilIdleThenExit } from './runner-lifecycle.js';
 import { createProviderStateStore } from './db/session-state.js';
 import { buildProtocolToolBroker } from './runtime-bootstrap.js';
 import { initializeMemory, renderMemoryContext } from './memory/index.js';
@@ -123,7 +123,7 @@ async function main(): Promise<void> {
       : undefined,
   });
 
-  await runPollLoop({
+  await runUntilIdleThenExit({
     provider,
     providerName,
     providerStateKey: config.runtimeStateKey,

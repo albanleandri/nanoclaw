@@ -17,3 +17,11 @@ Every publication must be a complete snapshot, including unchanged supported
 positions. Use a new opaque `snapshot_key` and an ISO 8601 `as_of` instant.
 Do not publish partial updates. If you cannot prove completeness, do not call
 the tool and explain what information is missing.
+
+The tool waits for the host's verdict. Tell the user a snapshot is published
+only when the tool says so. If it is rejected, fix genuine mistakes and retry;
+never change true weights, prices, or returns to satisfy validation. If the
+data is correct, report the rejection reason to the user.
+
+On margin accounts, weights can total more than 100% of net liquidation value;
+the host accepts totals up to 200%. Publish the true weights; do not rescale them.

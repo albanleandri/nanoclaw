@@ -4,6 +4,8 @@ import path from 'node:path';
 
 import Database from 'better-sqlite3';
 
+/** Long positions bought on margin can total more than NLV; 2x is a sanity bound. */
+const MAX_TOTAL_WEIGHT_BPS = 20_000;
 const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,31}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const EXCHANGE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$/;
@@ -53,15 +55,20 @@ export interface PortfolioPublishResult {
   closedTickers: string[];
 }
 
+/** The snapshot itself was refused; retrying the same payload cannot succeed. */
+export class PortfolioSnapshotRejectedError extends Error {}
+
 function exactKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): void {
   const extra = Object.keys(value).filter((key) => !allowed.has(key));
-  if (extra.length) throw new Error(`Portfolio position contains forbidden fields: ${extra.join(', ')}`);
+  if (extra.length)
+    throw new PortfolioSnapshotRejectedError(`Portfolio position contains forbidden fields: ${extra.join(', ')}`);
 }
 
 function requiredString(value: unknown, name: string, pattern?: RegExp): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} must be a non-empty string`);
+  if (typeof value !== 'string' || !value.trim())
+    throw new PortfolioSnapshotRejectedError(`${name} must be a non-empty string`);
   const normalized = value.trim();
-  if (pattern && !pattern.test(normalized)) throw new Error(`${name} has an invalid format`);
+  if (pattern && !pattern.test(normalized)) throw new PortfolioSnapshotRejectedError(`${name} has an invalid format`);
   return normalized;
 }
 
@@ -69,27 +76,28 @@ function validDate(value: unknown, name: string): string {
   const date = requiredString(value, name, DATE);
   const parsed = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
-    throw new Error(`${name} is not a valid date`);
+    throw new PortfolioSnapshotRejectedError(`${name} is not a valid date`);
   }
   return date;
 }
 
 function normalizePosition(value: unknown): SanitizedPortfolioPosition {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('Portfolio position must be an object');
+    throw new PortfolioSnapshotRejectedError('Portfolio position must be an object');
   }
   const raw = value as Record<string, unknown>;
   exactKeys(raw, POSITION_KEYS);
   const ticker = requiredString(raw.ticker, 'ticker', TICKER).toUpperCase();
   const currency = requiredString(raw.currency, 'currency', CURRENCY).toUpperCase();
   const securityType = requiredString(raw.security_type, 'security_type');
-  if (!SECURITY_TYPE.has(securityType)) throw new Error(`Unsupported security_type for ${ticker}`);
+  if (!SECURITY_TYPE.has(securityType))
+    throw new PortfolioSnapshotRejectedError(`Unsupported security_type for ${ticker}`);
   const exchange = requiredString(raw.primary_exchange, 'primary_exchange', EXCHANGE);
   if (!Number.isInteger(raw.weight_bps) || Number(raw.weight_bps) < 0 || Number(raw.weight_bps) > 10_000) {
-    throw new Error(`weight_bps for ${ticker} must be an integer between 0 and 10000`);
+    throw new PortfolioSnapshotRejectedError(`weight_bps for ${ticker} must be an integer between 0 and 10000`);
   }
   const weight = Number(raw.weight_bps);
-  if (weight % 10 !== 0) throw new Error(`weight_bps for ${ticker} must be rounded to 10 bps`);
+  if (weight % 10 !== 0) throw new PortfolioSnapshotRejectedError(`weight_bps for ${ticker} must be rounded to 10 bps`);
   const averagePurchasePriceMicros = raw.average_purchase_price_micros;
   if (
     averagePurchasePriceMicros !== null &&
@@ -97,19 +105,20 @@ function normalizePosition(value: unknown): SanitizedPortfolioPosition {
       Number(averagePurchasePriceMicros) <= 0 ||
       Number(averagePurchasePriceMicros) > 1_000_000_000_000_000)
   ) {
-    throw new Error(`average_purchase_price_micros for ${ticker} is out of range`);
+    throw new PortfolioSnapshotRejectedError(`average_purchase_price_micros for ${ticker} is out of range`);
   }
   const returnTenths = raw.unrealized_return_tenths_pct;
   if (
     returnTenths !== null &&
     (!Number.isInteger(returnTenths) || Number(returnTenths) < -1000 || Number(returnTenths) > 100_000)
   ) {
-    throw new Error(`unrealized_return_tenths_pct for ${ticker} is out of range`);
+    throw new PortfolioSnapshotRejectedError(`unrealized_return_tenths_pct for ${ticker} is out of range`);
   }
   const returnQuality = requiredString(raw.return_quality, 'return_quality');
-  if (!RETURN_QUALITY.has(returnQuality)) throw new Error(`Invalid return_quality for ${ticker}`);
+  if (!RETURN_QUALITY.has(returnQuality))
+    throw new PortfolioSnapshotRejectedError(`Invalid return_quality for ${ticker}`);
   const changeType = requiredString(raw.change_type, 'change_type');
-  if (!CHANGE_TYPE.has(changeType)) throw new Error(`Invalid change_type for ${ticker}`);
+  if (!CHANGE_TYPE.has(changeType)) throw new PortfolioSnapshotRejectedError(`Invalid change_type for ${ticker}`);
   return {
     ticker,
     currency,
@@ -126,24 +135,27 @@ function normalizePosition(value: unknown): SanitizedPortfolioPosition {
 
 export function validatePortfolioSnapshot(input: unknown, now = new Date()): SanitizedPortfolioSnapshot {
   if (!input || typeof input !== 'object' || Array.isArray(input))
-    throw new Error('Portfolio snapshot must be an object');
+    throw new PortfolioSnapshotRejectedError('Portfolio snapshot must be an object');
   const raw = input as Record<string, unknown>;
   const snapshotKey = requiredString(raw.snapshotKey, 'snapshotKey', SNAPSHOT_KEY);
-  if (raw.complete !== true) throw new Error('Portfolio snapshot must be complete');
+  if (raw.complete !== true) throw new PortfolioSnapshotRejectedError('Portfolio snapshot must be complete');
   const asOfRaw = requiredString(raw.asOf, 'asOf');
-  if (!/(Z|[+-]\d{2}:\d{2})$/.test(asOfRaw)) throw new Error('asOf must include a timezone offset');
+  if (!/(Z|[+-]\d{2}:\d{2})$/.test(asOfRaw))
+    throw new PortfolioSnapshotRejectedError('asOf must include a timezone offset');
   const asOfDate = new Date(asOfRaw);
-  if (Number.isNaN(asOfDate.getTime())) throw new Error('asOf must be a valid ISO 8601 instant');
-  if (asOfDate.getTime() > now.getTime() + 5 * 60_000) throw new Error('asOf cannot be more than five minutes ahead');
+  if (Number.isNaN(asOfDate.getTime()))
+    throw new PortfolioSnapshotRejectedError('asOf must be a valid ISO 8601 instant');
+  if (asOfDate.getTime() > now.getTime() + 5 * 60_000)
+    throw new PortfolioSnapshotRejectedError('asOf cannot be more than five minutes ahead');
   if (!Array.isArray(raw.positions) || raw.positions.length > 500) {
-    throw new Error('positions must be an array with at most 500 entries');
+    throw new PortfolioSnapshotRejectedError('positions must be an array with at most 500 entries');
   }
   const positions = raw.positions.map(normalizePosition).sort((a, b) => a.ticker.localeCompare(b.ticker));
   if (new Set(positions.map((position) => position.ticker)).size !== positions.length) {
-    throw new Error('Portfolio snapshot contains duplicate tickers');
+    throw new PortfolioSnapshotRejectedError('Portfolio snapshot contains duplicate tickers');
   }
-  if (positions.reduce((total, position) => total + position.weight_bps, 0) > 10_000) {
-    throw new Error('Portfolio position weights exceed 100% of NLV');
+  if (positions.reduce((total, position) => total + position.weight_bps, 0) > MAX_TOTAL_WEIGHT_BPS) {
+    throw new PortfolioSnapshotRejectedError('Portfolio position weights exceed 200% of NLV');
   }
   return { snapshotKey, asOf: asOfDate.toISOString(), complete: true, positions };
 }
@@ -247,7 +259,8 @@ export function publishPortfolioSnapshot(input: {
           .get(input.publisherAgentGroupId, snapshot.snapshotKey) as
           { id: number; payload_sha256: string; position_count: number } | undefined;
         if (replay) {
-          if (replay.payload_sha256 !== hash) throw new Error('Portfolio snapshot idempotency conflict');
+          if (replay.payload_sha256 !== hash)
+            throw new PortfolioSnapshotRejectedError('Portfolio snapshot idempotency conflict');
           return {
             snapshotId: replay.id,
             idempotent: true,
@@ -264,7 +277,7 @@ export function publishPortfolioSnapshot(input: {
           )
           .get(input.publisherAgentGroupId) as { id: number; as_of: string } | undefined;
         if (latest && snapshot.asOf <= latest.as_of)
-          throw new Error('Portfolio snapshot asOf must advance monotonically');
+          throw new PortfolioSnapshotRejectedError('Portfolio snapshot asOf must advance monotonically');
         const previousTickers = latest
           ? new Set(
               (
