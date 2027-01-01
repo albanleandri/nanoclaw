@@ -16,6 +16,7 @@ import os from 'os';
 import path from 'path';
 
 import { log } from '../src/log.js';
+import { oneCliCreatedSecretId, recordOneCliModelSecret } from '../src/onecli-grants.js';
 import { emitStatus } from './status.js';
 
 const LOCAL_BIN = path.join(os.homedir(), '.local', 'bin');
@@ -24,6 +25,8 @@ interface Args {
   mode: 'check' | 'create';
   value?: string;
   force: boolean;
+  name: string;
+  hostPattern: string;
 }
 
 function childEnv(): NodeJS.ProcessEnv {
@@ -36,6 +39,8 @@ function parseArgs(args: string[]): Args {
   let mode: 'check' | 'create' = 'check';
   let value: string | undefined;
   let force = false;
+  let name = 'Anthropic';
+  let hostPattern = 'api.anthropic.com';
 
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
@@ -49,6 +54,14 @@ function parseArgs(args: string[]): Args {
         break;
       case '--value':
         value = val;
+        i++;
+        break;
+      case '--name':
+        name = val;
+        i++;
+        break;
+      case '--host-pattern':
+        hostPattern = val;
         i++;
         break;
       case '--force':
@@ -66,7 +79,7 @@ function parseArgs(args: string[]): Args {
     process.exit(2);
   }
 
-  return { mode, value, force };
+  return { mode, value, force, name, hostPattern };
 }
 
 interface OnecliSecret {
@@ -77,44 +90,36 @@ interface OnecliSecret {
 }
 
 function listSecrets(): OnecliSecret[] {
-  const out = execFileSync('onecli', ['secrets', 'list'], {
+  const out = execFileSync('onecli', ['secrets', 'list', '--max', '0'], {
     encoding: 'utf-8',
     env: childEnv(),
     stdio: ['ignore', 'pipe', 'ignore'],
   });
-  const parsed = JSON.parse(out) as { data?: unknown };
-  return Array.isArray(parsed.data) ? (parsed.data as OnecliSecret[]) : [];
+  const parsed = JSON.parse(out) as { data?: unknown } | null;
+  const rows = Array.isArray(parsed) ? parsed : parsed?.data;
+  if (!Array.isArray(rows)) throw new Error('OneCLI secret list is malformed');
+  return rows as OnecliSecret[];
 }
 
 function findAnthropicSecret(secrets: OnecliSecret[]): OnecliSecret | undefined {
   return secrets.find((s) => s.type === 'anthropic');
 }
 
-function createAnthropicSecret(value: string): void {
+function createAnthropicSecret(value: string, name: string, hostPattern: string): string {
   // `value` is a credential — do not log it, do not echo, do not pass through a shell.
-  execFileSync(
+  return execFileSync(
     'onecli',
-    [
-      'secrets',
-      'create',
-      '--name',
-      'Anthropic',
-      '--type',
-      'anthropic',
-      '--value',
-      value,
-      '--host-pattern',
-      'api.anthropic.com',
-    ],
+    ['secrets', 'create', '--name', name, '--type', 'anthropic', '--value', value, '--host-pattern', hostPattern],
     {
       env: childEnv(),
-      stdio: ['ignore', 'ignore', 'pipe'],
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
 }
 
 export async function run(args: string[]): Promise<void> {
-  const { mode, value, force } = parseArgs(args);
+  const { mode, value, force, name, hostPattern } = parseArgs(args);
 
   let secrets: OnecliSecret[];
   try {
@@ -157,12 +162,13 @@ export async function run(args: string[]): Promise<void> {
     return;
   }
 
+  let createdId: string;
   try {
-    createAnthropicSecret(value!);
+    createdId = oneCliCreatedSecretId(createAnthropicSecret(value!, name, hostPattern));
+    recordOneCliModelSecret('claude', createdId);
   } catch (err) {
-    const e = err as { stderr?: string | Buffer; status?: number };
-    const stderr = typeof e.stderr === 'string' ? e.stderr : e.stderr?.toString('utf-8') ?? '';
-    log.error('onecli secrets create failed', { status: e.status, stderr });
+    const e = err as { status?: number };
+    log.error('Could not create or record the OneCLI Claude secret', { status: e.status });
     emitStatus('AUTH', {
       STATUS: 'failed',
       ERROR: 'onecli_create_failed',
@@ -172,8 +178,7 @@ export async function run(args: string[]): Promise<void> {
     process.exit(1);
   }
 
-  // Re-verify
-  const updated = findAnthropicSecret(listSecrets());
+  const updated = listSecrets().find((secret) => secret.id === createdId);
 
   emitStatus('AUTH', {
     SECRET_PRESENT: !!updated,

@@ -7,6 +7,7 @@ import { combinedCaBundle, stageOneCliFile } from './onecli-files.js';
 export interface OneCliGatewayConfig {
   url: string;
   apiKey?: string;
+  projectId?: string;
 }
 
 export function getOneCliGatewayConfig(): OneCliGatewayConfig | null {
@@ -17,6 +18,7 @@ export function getOneCliGatewayConfig(): OneCliGatewayConfig | null {
   return {
     url,
     apiKey: process.env.ONECLI_API_KEY || envConfig.ONECLI_API_KEY,
+    projectId: process.env.ONECLI_PROJECT_ID,
   };
 }
 

@@ -113,13 +113,6 @@ if [ -z "$token" ]; then
 fi
 
 echo
-echo "Got token: ${token:0:16}…${token: -4}"
-echo "Saving it to your OneCLI vault as '${SECRET_NAME}' (host: ${HOST_PATTERN})…"
-
-onecli secrets create \
-  --name "$SECRET_NAME" \
-  --type anthropic \
-  --value "$token" \
-  --host-pattern "$HOST_PATTERN"
-
-echo "Done."
+echo "Saving the token to your OneCLI vault as '${SECRET_NAME}' (host: ${HOST_PATTERN})…"
+pnpm exec tsx "$SCRIPT_DIR/index.ts" --step auth --create --force \
+  --value "$token" --name "$SECRET_NAME" --host-pattern "$HOST_PATTERN"

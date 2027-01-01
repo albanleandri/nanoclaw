@@ -123,7 +123,7 @@ const ONECLI_CLI_REPO = 'onecli/onecli-cli';
 // the new bring-up. Filed upstream; this is the downstream workaround.
 function removeLegacyOnecliContainers(): string {
   const out: string[] = [];
-  let list = '';
+  let list: string;
   try {
     list = execSync(
       `docker ps -a --filter "label=com.docker.compose.project=onecli" --format '{{.Names}}|{{.Label "com.docker.compose.service"}}'`,
@@ -244,46 +244,34 @@ function installOnecliCliDirect(): { stdout: string; ok: boolean } {
   }
 }
 
-/**
- * /v1 API compatibility check. @onecli-sh/sdk 2.x requires the server's /v1
- * API; servers older than the cutover answer 404 on every SDK call (permanent,
- * but presents as transient per-spawn failures). This is detect-only — setup
- * does not migrate the gateway. The upgrade is an out-of-band action on a
- * separate component that the agent runs via docs/onecli-upgrades.md during
- * /update-nanoclaw, so this step only surfaces the condition and points there.
- */
-export async function verifyGatewayV1(
-  url: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<'ok' | 'incompatible' | 'unreachable'> {
-  try {
-    const res = await fetchImpl(`${url}/v1/health`, { signal: AbortSignal.timeout(5000) });
-    return res.ok ? 'ok' : 'incompatible';
-  } catch {
-    return 'unreachable';
+/** Detect-only check. The gateway's data migration is an operator action. */
+export async function verifyGatewayVersion(url: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const base = url.replace(/\/+$/, '');
+  const options = { signal: AbortSignal.timeout(5_000) };
+  const response = await fetchImpl(`${base}/api/health`, options);
+  const health = response.ok ? ((await response.json()) as { version?: unknown } | null) : null;
+  if (health?.version !== ONECLI_GATEWAY_VERSION) {
+    throw new Error(`OneCLI gateway must run version ${ONECLI_GATEWAY_VERSION}. See docs/onecli-upgrades.md.`);
   }
+  const v1 = await fetchImpl(`${base}/v1/health`, options);
+  if (!v1.ok) throw new Error('OneCLI /v1 API is unavailable. See docs/onecli-upgrades.md.');
 }
 
-/** Return the actionable setup failure for a pre-/v1 gateway, else null. */
-export function gatewayV1Failure(result: 'ok' | 'incompatible' | 'unreachable'): string | null {
-  if (result !== 'incompatible') return null;
-  log.warn('OneCLI gateway lacks the /v1 API @onecli-sh/sdk 2.x requires', {
-    pin: ONECLI_GATEWAY_VERSION,
-  });
-  return 'OneCLI gateway lacks the /v1 API @onecli-sh/sdk 2.x requires — upgrade it: docs/onecli-upgrades.md';
-}
-
-function failForIncompatibleGateway(url: string): never {
-  emitStatus('ONECLI', {
-    INSTALLED: true,
-    ONECLI_URL: url,
-    HEALTHY: true,
-    STATUS: 'failed',
-    ERROR: 'onecli_gateway_incompatible',
-    HINT: gatewayV1Failure('incompatible'),
-    LOG: 'logs/setup.log',
-  });
-  process.exit(1);
+async function checkGateway(url: string): Promise<void> {
+  try {
+    await verifyGatewayVersion(url);
+  } catch (error) {
+    log.warn('OneCLI gateway compatibility check failed', { error });
+    emitStatus('ONECLI', {
+      INSTALLED: true,
+      ONECLI_URL: url,
+      STATUS: 'failed',
+      ERROR: 'onecli_gateway_incompatible_or_unreachable',
+      HINT: `Confirm gateway ${ONECLI_GATEWAY_VERSION} is running. See docs/onecli-upgrades.md.`,
+      LOG: 'logs/setup.log',
+    });
+    process.exit(1);
+  }
 }
 
 export async function pollHealth(url: string, timeoutMs: number): Promise<boolean> {
@@ -308,6 +296,7 @@ export async function run(args: string[]): Promise<void> {
   ensureShellProfilePath();
 
   if (remoteUrl) {
+    await checkGateway(remoteUrl);
     // Remote-mode: install only the CLI, point it at the remote gateway, and
     // record the URL in .env. No local gateway is started.
     log.info('Installing OneCLI CLI for remote gateway', { remoteUrl });
@@ -349,14 +338,11 @@ export async function run(args: string[]): Promise<void> {
       writeEnvVar('ONECLI_API_KEY', remoteToken);
       log.info('Wrote ONECLI_API_KEY to .env');
     }
-    const healthy = await pollHealth(remoteUrl, 5000);
-    const v1Status = healthy ? await verifyGatewayV1(remoteUrl) : 'unreachable';
-    if (v1Status === 'incompatible') failForIncompatibleGateway(remoteUrl);
     emitStatus('ONECLI', {
       INSTALLED: true,
       REMOTE: true,
       ONECLI_URL: remoteUrl,
-      HEALTHY: healthy,
+      HEALTHY: true,
       STATUS: 'success',
       LOG: 'logs/setup.log',
     });
@@ -388,16 +374,22 @@ export async function run(args: string[]): Promise<void> {
       });
       process.exit(1);
     }
+    await checkGateway(url);
+    try {
+      execFileSync('onecli', ['agents', 'grants', '--help'], { env: childEnv(), stdio: 'ignore' });
+    } catch (error) {
+      throw new Error(
+        `The OneCLI CLI needs the grants command. Install ${ONECLI_CLI_VERSION} per docs/onecli-upgrades.md.`,
+        { cause: error },
+      );
+    }
     writeEnvOnecliUrl(url);
     log.info('Reusing existing OneCLI', { url });
-    const healthy = await pollHealth(url, 5000);
-    const v1Status = healthy ? await verifyGatewayV1(url) : 'unreachable';
-    if (v1Status === 'incompatible') failForIncompatibleGateway(url);
     emitStatus('ONECLI', {
       INSTALLED: true,
       REUSED: true,
       ONECLI_URL: url,
-      HEALTHY: healthy,
+      HEALTHY: true,
       STATUS: 'success',
       LOG: 'logs/setup.log',
     });
@@ -447,28 +439,16 @@ export async function run(args: string[]): Promise<void> {
     log.warn('onecli config set api-host failed', { err });
   }
 
+  await pollHealth(url, 15000);
+  await checkGateway(url);
   writeEnvOnecliUrl(url);
   log.info('Wrote ONECLI_URL to .env', { url });
-
-  const healthy = await pollHealth(url, 15000);
-  const v1Status = healthy ? await verifyGatewayV1(url) : 'unreachable';
-  if (v1Status === 'incompatible') failForIncompatibleGateway(url);
 
   emitStatus('ONECLI', {
     INSTALLED: true,
     ONECLI_URL: url,
-    HEALTHY: healthy,
-    // Install succeeded regardless — a failed health poll often just means
-    // the endpoint is auth-gated or the gateway hasn't finished warming up.
-    // The next step (auth) will surface a genuinely broken gateway via
-    // `onecli secrets list`, so don't trigger rescue attempts from here.
+    HEALTHY: true,
     STATUS: 'success',
-    ...(healthy
-      ? {}
-      : {
-          HEALTH_HINT:
-            'Health poll returned non-ok within 15s — likely auth-gated. Proceed to the auth step; it will surface a real outage.',
-        }),
     LOG: 'logs/setup.log',
   });
 }

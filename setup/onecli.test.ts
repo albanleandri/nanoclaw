@@ -1,37 +1,35 @@
-/**
- * The step DETECTS gateway /v1 compatibility and warns (pointing at
- * docs/onecli-upgrades.md) — it does not migrate the gateway; that's the
- * agent's job via /update-nanoclaw. The verify helper must distinguish
- * incompatible (pre-/v1 server: warn) from unreachable (transient: nothing to
- * say) so the warning only fires on a real pre-/v1 server.
- */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { gatewayV1Failure, verifyGatewayV1 } from './onecli.js';
+import { readVersionPin } from './lib/version-pins.js';
+import { verifyGatewayVersion } from './onecli.js';
 
-function fakeFetch(behavior: 'ok' | '404' | 'down'): typeof fetch {
-  return (async () => {
-    if (behavior === 'down') throw new Error('ECONNREFUSED');
-    return { ok: behavior === 'ok' } as Response;
-  }) as unknown as typeof fetch;
-}
+const pin = readVersionPin('onecli-gateway');
 
-describe('verifyGatewayV1', () => {
-  it('ok when /v1/health answers', async () => {
-    expect(await verifyGatewayV1('http://x', fakeFetch('ok'))).toBe('ok');
+describe('verifyGatewayVersion', () => {
+  it('requires the pinned health version and the v1 API', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ version: pin }));
+    request.mockResolvedValueOnce(new Response(null));
+    await verifyGatewayVersion('http://gateway/', request);
+    expect(request.mock.calls.map(([url]) => url)).toEqual(['http://gateway/api/health', 'http://gateway/v1/health']);
   });
-  it('incompatible when the server answers HTTP without /v1', async () => {
-    expect(await verifyGatewayV1('http://x', fakeFetch('404'))).toBe('incompatible');
-  });
-  it('unreachable on connection failure', async () => {
-    expect(await verifyGatewayV1('http://x', fakeFetch('down'))).toBe('unreachable');
-  });
-});
 
-describe('gatewayV1Failure', () => {
-  it('turns a permanent SDK incompatibility into an actionable setup failure', () => {
-    expect(gatewayV1Failure('incompatible')).toContain('docs/onecli-upgrades.md');
-    expect(gatewayV1Failure('ok')).toBeNull();
-    expect(gatewayV1Failure('unreachable')).toBeNull();
+  it.each(['1.42.0', '2.0.0', 'unknown', undefined])(
+    'rejects gateway version %s before probing v1',
+    async (version) => {
+      const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ version }));
+      await expect(verifyGatewayVersion('http://gateway', request)).rejects.toThrow(pin);
+      expect(request).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('rejects a gateway that reports the version but cannot serve v1', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ version: pin }));
+    request.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(verifyGatewayVersion('http://gateway', request)).rejects.toThrow('/v1 API');
+  });
+
+  it('rejects unreachable gateways', async () => {
+    const request = vi.fn<typeof fetch>().mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(verifyGatewayVersion('http://gateway', request)).rejects.toThrow('ECONNREFUSED');
   });
 });

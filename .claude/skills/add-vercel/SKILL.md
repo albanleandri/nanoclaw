@@ -47,13 +47,15 @@ head -5 container/skills/vercel-cli/SKILL.md
 
 ## Phase 3: Configure Credentials
 
+Identify the target groups before saving a credential. Match each group ID to `identifier` in `onecli agents list` and run `onecli agents grants list --id <agent-id>`. If that fails, resolve the gateway version or agent registration before creating a token. See `docs/onecli-upgrades.md`.
+
 ### Check if Vercel credential already exists
 
 ```bash
 onecli secrets list 2>/dev/null | grep -i vercel
 ```
 
-If a Vercel credential already exists, skip to Phase 4.
+If the intended Vercel credential already exists, skip token creation and continue to **Grant the secret to selected agents**.
 
 ### Set up Vercel API credential
 
@@ -85,19 +87,16 @@ Verify:
 onecli secrets list | grep -i vercel
 ```
 
-### Assign the secret to all agents
+### Grant the secret to selected agents
 
-OneCLI uses selective secret mode — secrets must be explicitly assigned to each agent. Get the Vercel secret ID from the output above, then assign it to every agent:
+Ask which agent groups should use the Vercel token and attach it only to those groups.
 
 ```bash
-# set-secrets replaces the entire list — read and merge for each agent.
-VERCEL_SECRET_ID=$(onecli secrets list | jq -r '.data[] | select(.name | test("(?i)vercel")) | .id' | head -1)
-for agent in $(onecli agents list | jq -r '.data[].id'); do
-  CURRENT=$(onecli agents secrets --id "$agent" | jq -r '[.data[]] | join(",")')
-  MERGED=$(printf '%s' "$CURRENT,$VERCEL_SECRET_ID" | tr ',' '\n' | sort -u | paste -sd ',' -)
-  onecli agents set-secrets --id "$agent" --secret-ids "$MERGED"
-done
+onecli agents grants attach-secret --id <agent-id> --secret-id <secret-id>
+onecli agents grants list --id <agent-id>
 ```
+
+Find `<agent-id>` with `onecli agents list` by matching `identifier` to the NanoClaw agent-group ID. Use the exact vault secret ID from `onecli secrets list`.
 
 ## Phase 4: Ensure Vercel CLI in Container Image
 

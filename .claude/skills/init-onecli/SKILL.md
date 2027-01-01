@@ -260,23 +260,20 @@ Tell the user:
 - OneCLI Agent Vault is now managing credentials
 - Agents never see raw API keys — credentials are injected at the gateway level
 - To manage secrets: `onecli secrets list`, or open ${ONECLI_URL}
-- To add rate limits or policies: `onecli rules create --help`
+- Manage app access per agent with **Manage permissions** in the gateway console.
 
-## Granting secrets to agents (safe merge)
+## Granting secrets to agents
 
-`set-secrets` **replaces** the agent's entire secret list — it never appends. Always read the current list first and merge before calling it. This pattern is canonical across all skills that assign secrets:
+Attach each secret only to the agent groups the operator selected.
 
 ```bash
-AGENT_ID=$(onecli agents list | jq -r '.data[] | select(.identifier=="<agentGroupId>") | .id')
-CURRENT=$(onecli agents secrets --id "$AGENT_ID" | jq -r '[.data[]] | join(",")')
-MERGED=$(printf '%s' "$CURRENT,<new-secret-id>" | tr ',' '\n' | sort -u | paste -sd ',' -)
-onecli agents set-secrets --id "$AGENT_ID" --secret-ids "$MERGED"
-onecli agents secrets --id "$AGENT_ID"
+onecli agents grants attach-secret --id <agent-id> --secret-id <secret-id>
+onecli agents grants list --id <agent-id>
 ```
 
-- `<agentGroupId>` — the `agentGroupId` field in `groups/<folder>/container.json`
-- `<new-secret-id>` — the `id` from `onecli secrets list`
-- Multiple new secrets: append them comma-separated before the `printf` step
+Find `<agent-id>` with `onecli agents list` by matching `identifier` to the NanoClaw agent-group ID. Use the exact vault secret ID from `onecli secrets list`.
+
+For a catalog app connection, use the agent’s **Manage permissions** screen to set Allow, Ask, or Never per operation.
 
 ### git over HTTPS
 

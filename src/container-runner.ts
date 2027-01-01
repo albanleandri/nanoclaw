@@ -76,8 +76,10 @@ import {
 } from './session-manager.js';
 import type { AgentGroup, Session } from './types.js';
 import { applyOneCliContainerConfig } from './onecli.js';
+import { ensureOneCliAgentWithModelGrant, resolveOneCliModelGrant } from './onecli-grants.js';
 
-const onecli = new OneCLI({ url: ONECLI_URL, apiKey: ONECLI_API_KEY });
+const oneCliGateway = { url: ONECLI_URL, apiKey: ONECLI_API_KEY, projectId: process.env.ONECLI_PROJECT_ID };
+const onecli = new OneCLI(oneCliGateway);
 
 /** Active containers tracked by session ID. */
 const activeContainers = new Map<string, { process: ChildProcess; containerName: string; startedAtMs: number }>();
@@ -302,12 +304,7 @@ async function spawnContainer(session: Session): Promise<void> {
   // Resolve the effective provider + any host-side contribution it declares
   // (extra mounts, env passthrough). Computed once and threaded through both
   // buildMounts and buildContainerArgs so side effects (mkdir, etc.) fire once.
-  const { provider, contribution } = resolveProviderContribution(
-    session,
-    agentGroup,
-    containerConfig,
-    effectiveProvider,
-  );
+  const { contribution } = resolveProviderContribution(session, agentGroup, containerConfig, effectiveProvider);
 
   const mounts = buildMounts(agentGroup, session, containerConfig, contribution, runtime.path);
   const containerName = `nanoclaw-v2-${agentGroup.folder}-${Date.now()}`;
@@ -319,7 +316,7 @@ async function spawnContainer(session: Session): Promise<void> {
     containerName,
     agentGroup,
     containerConfig,
-    provider,
+    effectiveProvider,
     contribution,
     agentIdentifier,
   );
@@ -879,7 +876,7 @@ async function buildContainerLaunchPlan(
   containerName: string,
   agentGroup: AgentGroup,
   containerConfig: import('./container-config.js').ContainerConfig,
-  _provider: string,
+  effectiveProvider: EffectiveProviderConfig,
   providerContribution: ProviderContainerContribution,
   agentIdentifier?: string,
 ): Promise<ContainerLaunchPlan> {
@@ -912,7 +909,13 @@ async function buildContainerLaunchPlan(
     agentIdentifier,
     agentName: agentGroup.name,
     oauthCredentialsAvailable,
-    ensureAgent: (input) => onecli.ensureAgent(input),
+    ensureAgent: (input) =>
+      ensureOneCliAgentWithModelGrant(
+        onecli,
+        oneCliGateway,
+        input,
+        resolveOneCliModelGrant(effectiveProvider, { baseUrl: providerContribution.env?.ANTHROPIC_BASE_URL }),
+      ),
     applyGateway: (args, agent) =>
       applyOneCliContainerConfig(args, agent ?? '', { addHostMapping: false, client: onecli, dataDir: DATA_DIR }),
   });

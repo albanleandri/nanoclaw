@@ -75,7 +75,7 @@ ncl providers verify --id local-models --agent-group-id <group-id>
 ncl groups restart --id <group-id>
 ```
 
-The profile stores only a secret name/reference. The real credential stays in OneCLI. For an unauthenticated local endpoint, use `--auth-mode none`; HTTP requires the explicit `--allow-insecure-http` flag.
+The profile stores only a secret name or reference. Grant that secret to the intended OneCLI agent before running authenticated verification. The real credential stays in OneCLI. For an unauthenticated local endpoint, use `--auth-mode none`; HTTP requires the explicit `--allow-insecure-http` flag.
 Generic providers must be selected through `--provider-profile`; selecting `openai-compatible` as a bare legacy provider is rejected because it has no endpoint or model configuration.
 
 ## Resolution and state

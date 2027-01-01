@@ -50,6 +50,12 @@ pnpm run build
 `./container/build.sh` also rebuilds every per-group image (groups with their
 own packages) on the new base; it does not restart running containers.
 
+## OneCLI gateway maintenance
+
+The gateway and CLI pins are tracked in `versions.json`. For the upgrade to
+explicit agent grants, run the policy preflight, back up the vault, and verify
+conversion before resuming the service. See [OneCLI grants migration](onecli-upgrades.md).
+
 ## Fortnightly dependency review candidate
 
 On this Linux host, install the user-level timer with

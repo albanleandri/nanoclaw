@@ -21,17 +21,11 @@ rm -f src/vercel-dockerfile.test.ts
 
 ## 3. Remove the OneCLI credential
 
-Delete the Vercel secret and strip its id from every agent's assigned list. `set-secrets` replaces the whole list, so read, filter, and write back per agent:
+Detach the exact Vercel secret from each agent losing access. Delete the vault entry only when no other agent or NanoClaw installation uses it.
 
 ```bash
-VERCEL_SECRET_ID=$(onecli secrets list | jq -r '.data[] | select(.name | test("(?i)vercel")) | .id' | head -1)
-if [ -n "$VERCEL_SECRET_ID" ]; then
-  for agent in $(onecli agents list | jq -r '.data[].id'); do
-    REMAINING=$(onecli agents secrets --id "$agent" | jq -r --arg id "$VERCEL_SECRET_ID" '[.data[] | select(. != $id)] | join(",")')
-    onecli agents set-secrets --id "$agent" --secret-ids "$REMAINING"
-  done
-  onecli secrets delete --id "$VERCEL_SECRET_ID"
-fi
+onecli agents grants detach-secret --id <agent-id> --secret-id <vercel-secret-id>
+onecli agents grants list --id <agent-id>
 ```
 
 ## 4. The Vercel CLI in the container image

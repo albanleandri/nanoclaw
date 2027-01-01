@@ -14,6 +14,7 @@ import path from 'path';
 import * as p from '@clack/prompts';
 
 import { log } from '../src/log.js';
+import { oneCliCreatedSecretId, recordOneCliModelSecret } from '../src/onecli-grants.js';
 import { writePrivateFileSync } from '../src/private-files.js';
 import { emitStatus } from './status.js';
 
@@ -177,7 +178,7 @@ function parseSecretsOutput(raw: string): OnecliSecret[] {
 }
 
 function listSecrets(): OnecliSecret[] {
-  const out = execFileSync('onecli', ['secrets', 'list'], {
+  const out = execFileSync('onecli', ['secrets', 'list', '--max', '0'], {
     encoding: 'utf-8',
     env: childEnv(),
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -195,8 +196,8 @@ function findCodexSecret(secrets: OnecliSecret[]): OnecliSecret | undefined {
   });
 }
 
-function createCodexApiKeySecret(key: string): void {
-  execFileSync(
+function createCodexApiKeySecret(key: string): string {
+  return execFileSync(
     'onecli',
     [
       'secrets',
@@ -216,7 +217,7 @@ function createCodexApiKeySecret(key: string): void {
       '--value-format',
       'Bearer {value}',
     ],
-    { env: childEnv(), stdio: ['ignore', 'ignore', 'pipe'] },
+    { env: childEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   );
 }
 
@@ -326,12 +327,13 @@ export async function run(args: string[]): Promise<void> {
   }
 
   const key = parsed.value ?? (await promptForApiKey());
+  let createdId: string;
   try {
-    createCodexApiKeySecret(key.trim());
+    createdId = oneCliCreatedSecretId(createCodexApiKeySecret(key.trim()));
+    recordOneCliModelSecret('codex', createdId);
   } catch (err) {
-    const e = err as { stderr?: string | Buffer; status?: number };
-    const stderr = typeof e.stderr === 'string' ? e.stderr : (e.stderr?.toString('utf-8') ?? '');
-    log.error('onecli secrets create failed for Codex provider auth', { status: e.status, stderr });
+    const e = err as { status?: number };
+    log.error('Could not create or record the OneCLI Codex secret', { status: e.status });
     emitStatus('PROVIDER_AUTH', {
       PROVIDER: 'codex',
       STATUS: 'failed',
@@ -342,5 +344,5 @@ export async function run(args: string[]): Promise<void> {
     process.exit(1);
   }
 
-  emitCheck(findCodexSecret(listSecrets()));
+  emitCheck(listSecrets().find((secret) => secret.id === createdId));
 }

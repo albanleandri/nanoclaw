@@ -76,15 +76,9 @@ cat ~/.config/nanoclaw/mount-allowlist.json
 
 `~/.calendar-mcp` must sit under an `allowedRoots` entry.
 
-### Check agent secret-mode
+### Grant Calendar access
 
-For each target agent group, confirm OneCLI will inject the Google Calendar token:
-
-```bash
-onecli agents list
-```
-
-`secretMode: all` is sufficient. If `selective`, explicitly assign the Calendar secret.
+For each target group, match its group ID to `identifier` in `onecli agents list`. In OneCLI, open that agent and add the connected Google Calendar account. Use **Manage permissions** to grant only the needed operations. Select Ask for operations that require human approval and check for overlapping Allow patterns. Verify the grant with `onecli agents grants list --id <agent-id>`.
 
 ## Phase 2: Apply Code Changes
 
@@ -219,7 +213,7 @@ tail -100 logs/nanoclaw.log | grep -iE 'calendar|mcp'
 Common signals:
 - `command not found: google-calendar-mcp` → image not rebuilt.
 - `ENOENT ...credentials.json` → mount missing. Check the mount allowlist.
-- `401 Unauthorized` from `*.googleapis.com` → OneCLI isn't injecting; verify agent's secret mode and that Google Calendar is connected.
+- `401 Unauthorized` from `*.googleapis.com` → OneCLI isn't injecting; verify the agent’s grant and that Google Calendar is connected.
 - Agent says "I don't have calendar tools" → the `calendar` MCP server isn't registered in this group's `mcpServers` (re-run the `ncl groups config add-mcp-server` step in Phase 3 for that group and restart it), or the agent-runner image is stale (`./container/build.sh`, `--no-cache` if suspicious).
 
 ## Removal

@@ -247,7 +247,7 @@ Provider API-key credentials normally use OneCLI and are not stored in
 `container.json`, prompts, or the central DB. Before Docker spawn, the host:
 
 1. ensures the stable OneCLI agent identity using the agent-group ID;
-2. asks OneCLI to apply gateway policy and credential mounts/environment;
+2. reconciles the configured native Claude or Codex model secret grant, then requests gateway policy and credential mounts and environment;
 3. refuses to spawn if the gateway contribution fails;
 4. points `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE` at the gateway CA bundle
    OneCLI sets as `SSL_CERT_FILE` (Python `requests` and pip ignore
@@ -258,7 +258,7 @@ The gateway injects the real credential on an authorized outbound request.
 The supported gateway version is pinned exactly in `versions.json`; see
 [onecli-upgrades.md](onecli-upgrades.md) for why the pin is neither lower nor
 higher.
-Provider profiles store only a secret reference.
+Provider profiles store only a secret reference. Profile, OpenCode, and tool credentials require explicit operator grants.
 
 `CONTAINER_SECRET_*` variables are an explicit exception: values are forwarded
 directly into the container environment for integrations that cannot use the
