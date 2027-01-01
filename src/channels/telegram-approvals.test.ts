@@ -8,6 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 const { env } = vi.hoisted(() => ({ env: {} as Record<string, string> }));
 vi.mock('../env.js', () => ({
   readEnvFile: (keys: string[]) => Object.fromEntries(keys.filter((k) => env[k]).map((k) => [k, env[k]])),
+  readEnvFileByPrefix: (prefix: string) =>
+    Object.fromEntries(Object.entries(env).filter(([key, value]) => key.startsWith(prefix) && value)),
 }));
 vi.mock('./chat-sdk-bridge.js', () => ({
   createChatSdkBridge: () => ({

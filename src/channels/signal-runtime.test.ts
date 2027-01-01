@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, type Mock, type MockInstance, vi } from 'vitest';
 
 vi.mock('./channel-registry.js', () => ({ registerChannelAdapter: vi.fn() }));
-vi.mock('../env.js', () => ({ readEnvFile: vi.fn(() => ({})) }));
+vi.mock('../env.js', () => ({ readEnvFile: vi.fn(() => ({})), readEnvFileByPrefix: vi.fn(() => ({})) }));
 vi.mock('../log.js', () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));

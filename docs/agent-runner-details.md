@@ -180,7 +180,7 @@ and destinations until compaction.
 
 The CLI itself is pinned in `container/cli-tools.json` and should move in
 lockstep with `@anthropic-ai/claude-agent-sdk` in
-`container/agent-runner/package.json` (both currently 2.1.346 / 0.3.346; the SDK's `claudeCodeVersion` is the
+`container/agent-runner/package.json` (the SDK's `claudeCodeVersion` is the
 required pair, enforced by `providers/claude-cli-tools.test.ts`). A CLI
 bump can change the default model, so Claude groups pin theirs with
 `ncl groups config update --id <group> --model <model>`.

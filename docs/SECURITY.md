@@ -335,13 +335,14 @@ The host uses pnpm with:
   `pnpm-workspace.yaml` (pnpm ignores it under a nested `pnpm:` key);
 - an `onlyBuiltDependencies` allowlist for install scripts.
 
-The runner has a separate committed Bun lockfile. Bun has no equivalent
-release-age policy, so runtime dependency updates require deliberate review.
+The runner has a separate committed Bun lockfile and applies a three-day
+`minimumReleaseAge` in `container/agent-runner/bunfig.toml`. Runtime dependency
+updates still require deliberate review.
 The container image pins Bun and global CLI versions in the Dockerfile. RTK
 uses architecture-specific release assets with repository-pinned SHA-256
 digests and an image-build version check.
 
-The host and runner both pin `cron-parser` 5.10.7, whose parser rejects
+The host and runner pin the same `cron-parser` version, whose parser rejects
 oversized expressions before allocating unbounded work. The agent image pins
 Bun 1.4.5. Prompt framing also neutralizes structural delimiters in task,
 webhook, system-response, and attachment metadata before provider dispatch.

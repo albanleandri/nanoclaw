@@ -5,7 +5,7 @@
  */
 import { createTelegramAdapter } from '@chat-adapter/telegram';
 
-import { readEnvFile } from '../env.js';
+import { readEnvFile, readEnvFileByPrefix } from '../env.js';
 import { log } from '../log.js';
 import { createMessagingGroup, getMessagingGroupByPlatform, updateMessagingGroup } from '../db/messaging-groups.js';
 import { grantRole, hasAnyOwner } from '../modules/permissions/db/user-roles.js';
@@ -14,6 +14,7 @@ import { createChatSdkBridge, type ReplyContext } from './chat-sdk-bridge.js';
 import { sanitizeTelegramLegacyMarkdown } from './telegram-markdown-sanitize.js';
 import { parseTextStyles } from '../text-styles.js';
 import { initTelegramPool } from './telegram-pool.js';
+import { resolveTelegramPoolTokens } from './telegram-pool-config.js';
 import { registerChannelAdapter } from './channel-registry.js';
 import type { ChannelAdapter, ChannelSetup, InboundMessage } from './adapter.js';
 import { tryConsume } from './telegram-pairing.js';
@@ -224,7 +225,7 @@ function createTelegramChannelAdapter(options: {
   registrationName: string;
   channelType: string;
   token: string;
-  poolTokens?: string;
+  poolTokens?: string[];
 }): ChannelAdapter {
   const { channelType, token } = options;
   const telegramAdapter = createTelegramAdapter({
@@ -247,14 +248,8 @@ function createTelegramChannelAdapter(options: {
 
   const botUsernamePromise = fetchBotUsername(token);
 
-  if (options.poolTokens) {
-    const poolTokens = options.poolTokens
-      .split(',')
-      .map((t: string) => t.trim())
-      .filter(Boolean);
-    if (poolTokens.length > 0) {
-      initTelegramPool(poolTokens).catch((err) => log.error('Pool init failed', { err }));
-    }
+  if (options.poolTokens?.length) {
+    initTelegramPool(options.poolTokens).catch((err) => log.error('Pool init failed', { err }));
   }
 
   const wrapped: ChannelAdapter = {
@@ -300,7 +295,7 @@ registerChannelAdapter('telegram', {
       registrationName: 'telegram',
       channelType: 'telegram',
       token,
-      poolTokens: env.TELEGRAM_BOT_POOL,
+      poolTokens: resolveTelegramPoolTokens(env.TELEGRAM_BOT_POOL, readEnvFileByPrefix('TELEGRAM_BOT_POOL_')),
     });
   },
 });

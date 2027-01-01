@@ -1,7 +1,8 @@
 import os from 'os';
 import path from 'path';
 
-import { readEnvFile } from './env.js';
+import { readEnvFile, readEnvFileByPrefix } from './env.js';
+import { resolveTelegramPoolTokens } from './channels/telegram-pool-config.js';
 import { getContainerImageBase, getDefaultContainerImage, getInstallSlug } from './install-slug.js';
 import { isValidTimezone } from './timezone.js';
 
@@ -102,10 +103,15 @@ function resolveConfigTimezone(): string {
 }
 export const TIMEZONE = resolveConfigTimezone();
 
-export const TELEGRAM_BOT_POOL = (process.env.TELEGRAM_BOT_POOL || envConfig.TELEGRAM_BOT_POOL || '')
-  .split(',')
-  .map((t) => t.trim())
-  .filter(Boolean);
+export const TELEGRAM_BOT_POOL = resolveTelegramPoolTokens(
+  process.env.TELEGRAM_BOT_POOL || envConfig.TELEGRAM_BOT_POOL,
+  {
+    ...readEnvFileByPrefix('TELEGRAM_BOT_POOL_'),
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key, value]) => key.startsWith('TELEGRAM_BOT_POOL_') && value !== undefined),
+    ),
+  } as Record<string, string>,
+);
 
 export const SCREEN_MARKET_GUIDED_HOST =
   (process.env.SCREEN_MARKET_GUIDED_HOST || envConfig.SCREEN_MARKET_GUIDED_HOST || 'false') === 'true';

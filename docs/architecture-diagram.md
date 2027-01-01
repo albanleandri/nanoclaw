@@ -20,7 +20,7 @@ flowchart TB
     Central[("Central DB<br/>data/v2.db<br/>identity + wiring + sessions<br/>providers + capabilities + integrations<br/>memory/shared control + orchestration")]
   end
 
-  subgraph OneCLI["OneCLI Gateway (@onecli-sh/sdk 2.2.1)"]
+  subgraph OneCLI["OneCLI Gateway (@onecli-sh/sdk)"]
     Vault["Agent Vault<br/>secrets + OAuth"]
     Approvals["configureManualApproval<br/>-> pending_approvals"]
   end

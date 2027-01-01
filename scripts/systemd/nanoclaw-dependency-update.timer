@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Fridays for fortnightly NanoClaw dependency updates
+
+[Timer]
+OnCalendar=Fri *-*-* 03:00:00 Europe/Zurich
+Persistent=true
+AccuracySec=1min
+Unit=nanoclaw-dependency-update.service
+
+[Install]
+WantedBy=timers.target

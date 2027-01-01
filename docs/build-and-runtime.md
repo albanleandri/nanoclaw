@@ -30,6 +30,39 @@ The container image also has pnpm + Node inside for global CLIs (`@anthropic-ai/
 
 Both are committed. CI and the Dockerfile run `--frozen-lockfile` variants — any drift between `package.json` and lockfile fails the build.
 
+## Updating dependencies
+
+There is no single package manager for the whole image. Update each pinned
+surface and review the resulting versions together:
+
+| Surface | Source of truth | Update and check |
+| --- | --- | --- |
+| Host libraries and dev tools | `package.json`, `pnpm-lock.yaml` | `pnpm outdated`, `pnpm up --latest`, then `pnpm run typecheck`, `pnpm run build`, `pnpm run lint`, `pnpm test` |
+| Agent-runner libraries | `container/agent-runner/package.json`, `bun.lock` | `bun outdated`, `bun update --latest`, then `bun test` and `pnpm exec tsc -p container/agent-runner/tsconfig.json --noEmit` |
+| Container global CLIs | `container/cli-tools.json` | Check npm releases, edit exact pins, then build a test image with `./container/build.sh deps-update-check` |
+| Container Python packages | `container/requirements-stock.txt` | Check PyPI releases, edit exact pins, then build a test image |
+| Optional private skill packages | Requirements files inside `container/skills/custom/` | Check each skill's own pins and run its tests with those packages installed |
+| Runtime tools and base image | `container/Dockerfile` | Review Bun, pnpm, npm, RTK, and Node image releases separately; RTK requires new checksums and the Node tag must match its digest |
+
+Keep `chat` and `@chat-adapter/telegram` on matching releases, and pin the
+Claude Code CLI to the installed `@anthropic-ai/claude-agent-sdk` package's
+`claudeCodeVersion`. The runner test enforces that pair. Keep host and runner
+`cron-parser` pins aligned. TypeScript, its ESLint parser, and `@types/node`
+must match the supported TypeScript range and the host's Node major. The
+repository's release-age rules can intentionally leave a newer registry
+release outside the current update set. Review major-version API changes
+before accepting them; `pnpm up --latest` alone does not establish compatibility.
+Run `pnpm audit --audit-level moderate` and
+`(cd container/agent-runner && bun audit --level low)` after resolving both
+lockfiles; update reviewed transitive overrides when a patched release is
+needed.
+
+Use a non-`latest` image tag for validation so the build does not replace the
+image used by new live sessions. Rebuild the default image and per-group images
+only when ready to deploy the reviewed dependency set.
+For the separate scheduled host/runner review workflow, see
+`docs/OPERATIONS.md`.
+
 ## Supply chain
 
 - **Host + global CLIs** (pnpm): `minimumReleaseAge: 4320` (3-day hold on new versions), `onlyBuiltDependencies` allowlist for postinstall scripts. See `pnpm-workspace.yaml` and `docs/SECURITY.md`.

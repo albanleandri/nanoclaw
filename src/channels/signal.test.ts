@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, vi, afterEach, type Mock } from 'vite
 // --- Mocks ---
 
 vi.mock('./channel-registry.js', () => ({ registerChannelAdapter: vi.fn() }));
-vi.mock('../env.js', () => ({ readEnvFile: vi.fn(() => ({})) }));
+vi.mock('../env.js', () => ({ readEnvFile: vi.fn(() => ({})), readEnvFileByPrefix: vi.fn(() => ({})) }));
 vi.mock('../log.js', () => ({
   log: {
     debug: vi.fn(),

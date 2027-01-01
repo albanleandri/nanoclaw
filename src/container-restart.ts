@@ -42,7 +42,7 @@ export function restartAgentGroupContainers(agentGroupId: string, reason: string
       });
     }
     const inDb = openInboundDb(session.agent_group_id, session.id);
-    let hasPending = false;
+    let hasPending: boolean;
     try {
       hasPending = countDueMessages(inDb) > 0;
     } finally {

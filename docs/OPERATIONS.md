@@ -50,6 +50,40 @@ pnpm run build
 `./container/build.sh` also rebuilds every per-group image (groups with their
 own packages) on the new base; it does not restart running containers.
 
+## Fortnightly dependency review candidate
+
+On this Linux host, install the user-level timer with
+`bash scripts/install-dependency-update-timer.sh`. It checks every Friday at
+03:00 Europe/Zurich and runs only every second Friday, starting 2027-01-15.
+The 2027-01-08 check exits without updating anything.
+The timer runs as the current user, using the user systemd manager. Check it
+with `systemctl --user list-timers nanoclaw-dependency-update.timer` and read
+the last run with
+`journalctl --user -u nanoclaw-dependency-update.service -n 100 --no-pager`.
+Disable it with `systemctl --user disable --now nanoclaw-dependency-update.timer`.
+
+The script requires a clean checkout, then creates an isolated worktree below
+ignored `data/dependency-updates/` from the committed HEAD. It updates the host
+pnpm and agent-runner Bun manifests and lockfiles to the latest eligible
+versions under their three-day release-age policies. The target selector in
+`scripts/dependency-update-targets.mjs` leaves OneCLI, TypeScript and its
+parser/types, paired Chat SDK packages, matching host/runner `cron-parser`, and
+runner SDKs tied to pinned container CLIs for deliberate coordinated updates.
+It runs both audits,
+typechecks, host build/lint/format checks, and both test suites. A passing
+candidate becomes a **local** `dependency-updates/YYYYMMDD` branch; it is not
+pushed or deployed. A failed candidate remains in its worktree for inspection.
+If the checkout is dirty or a same-day candidate exists, the service fails
+visibly in the journal and leaves the working checkout alone. You can run the
+same review workflow manually with `bash scripts/update-dependencies.sh`.
+
+Review release notes, overrides, and contract pins before merging. The timer
+does not update the pinned container base, Bun/pnpm/npm/RTK versions, global
+CLIs in `container/cli-tools.json`, Python/OS packages, or private submodule
+dependencies. Those need deliberate changes. To deploy an accepted candidate,
+merge it, run `pnpm run build` and `./container/build.sh`, then restart the
+NanoClaw service; running containers keep their previous image until restarted.
+
 ## Setup
 
 ```bash

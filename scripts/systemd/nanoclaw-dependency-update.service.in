@@ -1,0 +1,8 @@
+[Unit]
+Description=Prepare NanoClaw dependency update candidate
+
+[Service]
+Type=oneshot
+WorkingDirectory=@PROJECT_ROOT@
+TimeoutStartSec=3h
+ExecStart=/usr/bin/bash @PROJECT_ROOT@/scripts/update-dependencies.sh --scheduled

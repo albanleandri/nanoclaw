@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const dockerfile = readFileSync(join(here, 'Dockerfile'), 'utf8');
 const nodeVersionLib = join(here, '..', 'setup', 'lib', 'node-version.sh');
+const hostPackage = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { packageManager: string };
 
 describe('container/Dockerfile runtime baseline', () => {
   const from = dockerfile.match(/^FROM node:(\S+)$/m);
@@ -24,7 +25,7 @@ describe('container/Dockerfile runtime baseline', () => {
   it('pins and verifies Bun and pins the package managers', () => {
     expect(dockerfile).toContain('ARG BUN_VERSION=1.4.5');
     expect(dockerfile).toContain('test "$(bun --version)" = "${BUN_VERSION}"');
-    expect(dockerfile).toContain('ARG PNPM_VERSION=10.34.9');
+    expect(dockerfile).toContain(`ARG PNPM_VERSION=${hostPackage.packageManager.replace(/^pnpm@/, '')}`);
     expect(dockerfile).toContain('ARG NPM_VERSION=11.21.2');
     expect(dockerfile).toContain('npm install -g pnpm@${PNPM_VERSION}');
     expect(dockerfile).toContain('test "$(pnpm --version)" = "${PNPM_VERSION}"');

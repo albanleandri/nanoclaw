@@ -138,7 +138,7 @@ function syncCodexSkillLinks(groupDir: string, selectedSkills: string[] | 'all')
 
   for (const entry of fs.readdirSync(skillsDir)) {
     const entryPath = path.join(skillsDir, entry);
-    let isSymlink = false;
+    let isSymlink: boolean;
     try {
       isSymlink = fs.lstatSync(entryPath).isSymbolicLink();
     } catch (error) {
