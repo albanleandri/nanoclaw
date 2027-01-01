@@ -14,7 +14,7 @@
 
 ## First steps for any task
 
-1. Read `README.md` and the handoff file. Prefer `docs/HANDOFF.local.md`; otherwise use `docs/HANDOFF.md`. Architecture is in `docs/architecture.md`; session-DB specifics in `docs/db.md`, `docs/db-session.md`, `docs/db-central.md`.
+1. Read `README.md` and the latest relevant handoff entry. Prefer `docs/HANDOFF.local.md` when present and fall back to `docs/HANDOFF.md`. Use `docs/README.md` to find the current architecture, database, and operations references.
 2. Inspect the relevant package manifests and entrypoints before editing.
 3. Summarize the intended change before making large edits.
 4. Prefer small, reviewable diffs.

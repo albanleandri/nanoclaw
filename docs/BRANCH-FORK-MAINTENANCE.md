@@ -25,8 +25,8 @@ branches are never merged wholesale into a user's checkout or back into main.
 This flavor intentionally differs from stock upstream:
 
 - `origin` is the fork and `upstream` is `qwibitai/nanoclaw`.
-- Telegram is already installed and maintained in this tree. Other optional
-  channel adapters still come from the `channels` registry branch.
+- Telegram and Signal are installed and maintained in this tree. Additional
+  optional channel adapters come from the `channels` registry branch.
 - The provider-neutral runtime foundation and Codex runtime are already
   installed. Additional optional providers may still come from the `providers`
   registry branch.

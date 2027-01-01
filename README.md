@@ -81,27 +81,15 @@ external services, so least privilege still matters.
 
 ## This Fork vs Upstream
 
-This fork stays close to upstream NanoClaw's host/container/session-DB architecture, but carries a few runtime and operator changes:
+This fork ships Telegram and Signal adapters and includes Claude, Codex, and
+OpenCode runtime paths. DB-backed group profiles govern providers, tools,
+skills, and shared resources. Private extensions can live in the
+`container/skills/custom` submodule.
 
-- **Provider-neutral runtime profile** — agent identity, provider, model, skills, MCP servers, CLI scope, mounts, and shared resources are materialized into a neutral `agentProfile` at spawn time.
-- **Filesystem-enforced memory ownership** — enabled non-writer sessions receive protected read-only `memory/` overlays on both workspace aliases; writer transfer is fenced, stopped-container-only, and compare-and-swap guarded.
-- **First-class Codex runtime path** — Codex support is present in this tree, including provider adapters, generated `AGENTS.md`, Codex CLI install data, and container-side runner support.
-- **DB-backed per-group runtime config** — provider, model, effort, skills, MCP servers, CLI scope, and shared resources are selected per agent group instead of living only in instruction files.
-- **Fail-closed capability compilation** — code-owned capability manifests are resolved against the selected runtime and deterministic local availability before spawn; native NanoClaw tools and external MCP attachment are filtered by the compiled plan, while runtimes without tool support receive no MCP server configuration.
-- **Approval-gated manifested skills** — the effective built-in/custom skill directory is hashed deterministically; changed or unapproved manifested content is not activated, and its required capabilities are compiled before spawn.
-- **Shared resources across providers** — shared mounts and resources are resolved once and exposed through provider-specific docs and runtime config.
-- **Built-in Telegram adapters and bot-pool routing** — Telegram is included here, with pairing support, Markdown sanitization, dedicated Claude/Codex/Lumo bot identities, an optional approvals-only bot that collects every admin-approval card (`TELEGRAM_APPROVALS_BOT_TOKEN`), canonical human identity across those bots, and optional pool routing via explicit `bot_index`.
-- **Built-in Signal adapter** — Signal is included through a host-local `signal-cli` TCP daemon, with linked-device setup, group delivery, formatting, attachments, and retry-visible delivery failures.
-- **Private skills submodule** — fork-specific skills can live in `container/skills/custom` as a private submodule while the public tree stays generic.
-- **Durable job/action framework** — host-side long-running jobs can persist progress, expose delivery actions, and report failures through the normal messaging path.
-- **Deterministic scheduled long work** — group-scoped `ncl jobs start` lets a pre-task gate launch a deduplicated durable host job without depending on a model to perform an expensive mandatory step.
-- **Runner-neutral execution runs** — the existing direct session path is represented by a validated `ExecutionPlan`, inspected with `ncl orchestration-runs list --agent-group-id <id>`, cancelled with `ncl orchestration-runs cancel --id <run-id>`, and evaluated with `ncl orchestration-runs eval --agent-group-id <id>`; fallback requires an explicitly evaluated code-owned policy version and candidate profile list, while later advanced patterns remain gated.
-- **Local operator tooling** — helper scripts cover read-only SQLite inspection, backup/restore, token refresh, systemd service management, and an optional fortnightly host dependency-review timer (see [docs/OPERATIONS.md](docs/OPERATIONS.md)).
-- **Closed `ncl tasks update` gate bypass** — `updateTaskCommand` (`src/cli/resources/tasks.ts`) re-checks the recurrence-frequency limit whenever either `--recurrence` or `--script` changes, not just on the recurrence branch. Upstream enforces the limit only when `--recurrence` is supplied, so `ncl tasks update --script null` there strips a gate script off a high-frequency series (e.g. `*/5 * * * *`) with no override flag and no re-check, leaving it ungated. Do not "simplify" this back to upstream's single-branch check when porting future `tasks.ts` changes.
+See the [fork maintenance guide](docs/BRANCH-FORK-MAINTENANCE.md) for upstream
+ports and [operations](docs/OPERATIONS.md) for local setup and service commands.
 
 ## Usage
-
-Telegram send-only pool bots use `TELEGRAM_BOT_POOL_1_TOKEN`, `TELEGRAM_BOT_POOL_2_TOKEN`, and so on in `.env`, ordered by number. The old comma-separated `TELEGRAM_BOT_POOL` remains a fallback when no numbered entries are set, so it can be deleted after the numbered entries are in place.
 
 Talk to your assistant with the trigger word (default: `@Andy`):
 
@@ -155,33 +143,12 @@ messaging apps → host process (router) → inbound.db → container (Bun agent
 
 A single Node host orchestrates per-session agent containers. When a message arrives, the host routes it via the entity model (user → messaging group → agent group → session), writes it to the session's `inbound.db`, and wakes the container. Before spawn, the host maps the effective provider configuration to a runtime descriptor, verifies migration parity, resolves the requested capability set, and removes MCP configuration from tool-less runtimes. The Bun agent-runner inside the container polls `inbound.db`, invokes the selected provider, and writes responses to `outbound.db`. The host polls `outbound.db` and delivers back through the channel adapter.
 
-Two SQLite files per session, each with exactly one writer — no cross-mount contention, no IPC, no stdin piping. Channel adapters and provider adapters self-register at startup; the base system ships the registry and Chat SDK bridge, while optional adapters are skill-installed per fork.
+The host normally writes the inbound database, and the runner writes the outbound database. See the [session database reference](docs/db-session.md) for ownership and maintenance exceptions. Channel and provider adapters register at startup.
 
 For the full architecture writeup see [docs/architecture.md](docs/architecture.md); for the three-level isolation model see [docs/isolation-model.md](docs/isolation-model.md).
 
-Key files:
-
-- `src/index.ts` — entry point: DB init, channel adapters, delivery polls, sweep
-- `src/router.ts` — inbound routing: messaging group → agent group → session → `inbound.db`
-- `src/delivery.ts` — polls `outbound.db`, delivers via adapter, handles system actions
-- `src/host-sweep.ts` — 60s sweep: stale detection, due-message wake, recurrence
-- `src/session-manager.ts` — resolves sessions, opens `inbound.db` / `outbound.db`
-- `src/container-launch-plan.ts` — deterministically compiles and validates Docker arguments before external effects
-- `src/container-runner.ts` — materializes per-session runtime state and supervises container processes
-- `src/db/` — central DB (users, roles, agent groups, messaging groups, wiring, migrations)
-- `src/channels/` — channel adapter infra (adapters installed via `/add-<channel>` skills)
-- `src/providers/` — host-side provider config and provider-contributed mounts/env
-- `src/capabilities/` — code-owned capability manifests, availability checks, runtime support resolution, and the pre-spawn compiler/gate
-- `src/rtk.ts` — non-destructive Claude hook registration for the RTK compatibility path
-- `container/agent-runner/` — Bun agent-runner: poll loop, MCP tools, provider abstraction
-- `groups/<folder>/` — per-agent-group workspace (memory/work files and group-level `container.json` snapshot; legacy generated provider-doc artifacts may remain during compatibility rollout)
-- `data/v2-sessions/<agent-group-id>/<session-id>/provider-docs/` — effective capability-filtered provider docs mounted read-only for that session
-- `data/v2-sessions/<agent-group-id>/<session-id>/` — per-session DBs, heartbeat, outbox, and effective `container.runtime.json`
-
-Coverage is part of CI. Run `pnpm run test:coverage` for the host and
-`cd container/agent-runner && bun run test:coverage` for the Bun runner.
-Canonical build, restart, and verification commands are listed in
-[docs/OPERATIONS.md](docs/OPERATIONS.md).
+For the source map, setup internals, and verification commands, see the
+[fork documentation index](docs/README.md).
 
 ## FAQ
 

@@ -30,7 +30,6 @@
     "chat": "tsx scripts/chat.ts",
     "setup:bootstrap": "bash setup.sh",
     "setup:step": "bash scripts/setup-step.sh",
-    "auth": "tsx src/whatsapp-auth.ts",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
     "test": "vitest run",

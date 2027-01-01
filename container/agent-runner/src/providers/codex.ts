@@ -1,6 +1,3 @@
-import fs from 'fs';
-import path from 'path';
-
 import { registerProvider } from './provider-registry.js';
 import type {
   AgentProvider,

@@ -2,8 +2,13 @@
  * Setup CLI entry point.
  * Usage: pnpm exec tsx setup/index.ts --step <name> [args...]
  */
+import { existsSync } from 'node:fs';
+
 import { log } from '../src/log.js';
 import { emitStatus } from './status.js';
+
+// Channel installers may supply this step alongside the built-in ones.
+const groupsStep = new URL('./groups.ts', import.meta.url);
 
 const STEPS: Record<string, () => Promise<{ run: (args: string[]) => Promise<void> }>> = {
   timezone: () => import('./timezone.js'),
@@ -12,7 +17,7 @@ const STEPS: Record<string, () => Promise<{ run: (args: string[]) => Promise<voi
   container: () => import('./container.js'),
   register: () => import('./register.js'),
   'pair-telegram': () => import('./pair-telegram.js'),
-  groups: () => import('./groups.js'),
+  ...(existsSync(groupsStep) ? { groups: () => import(groupsStep.href) } : {}),
   'whatsapp-auth': () => import('./whatsapp-auth.js'),
   'signal-auth': () => import('./signal-auth.js'),
   mounts: () => import('./mounts.js'),

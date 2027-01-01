@@ -11,7 +11,6 @@ import path from 'path';
 
 import { getCurrentInReplyTo } from '../current-batch.js';
 import { getMessageIdBySeq, getRoutingBySeq, writeMessageOut } from '../db/messages-out.js';
-import { stripInternalTags } from '../formatter.js';
 import { enqueueTextMessage, resolveTextRouting } from '../outbound-text.js';
 import { registerTools } from './server.js';
 import type { McpToolDefinition } from './types.js';

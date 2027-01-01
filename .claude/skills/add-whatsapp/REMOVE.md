@@ -16,24 +16,10 @@ Then delete the copied adapter, its registration test, and its unit test:
 rm -f src/channels/whatsapp.ts src/channels/whatsapp-registration.test.ts src/channels/whatsapp.test.ts
 ```
 
-## 2. Remove the setup steps
+## 2. Remove the optional group step
 
-Delete these entries from the `STEPS` map in `setup/index.ts` (skip lines already gone):
-
-```typescript
-groups: () => import('./groups.js'),
-'whatsapp-auth': () => import('./whatsapp-auth.js'),
-```
-
-> Keep `groups: ...` if another installed channel relies on the `groups` setup step. Only the `'whatsapp-auth':` entry is WhatsApp-specific.
-
-Then delete the copied setup step files:
-
-```bash
-rm -f setup/whatsapp-auth.ts
-```
-
-> Keep `setup/groups.ts` if another installed channel relies on it.
+If no installed channel uses the copied `setup/groups.ts`, remove that file.
+The setup dispatcher discovers the step by file presence.
 
 ## 3. Remove credentials
 

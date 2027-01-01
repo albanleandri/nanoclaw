@@ -44,8 +44,6 @@ need_install() {
   [ ! -f src/channels/whatsapp.ts ] && return 0
   [ ! -f setup/groups.ts ] && return 0
   ! grep -q "^import './whatsapp.js';" src/channels/index.ts 2>/dev/null && return 0
-  ! grep -q "'whatsapp-auth':" setup/index.ts 2>/dev/null && return 0
-  ! grep -q "^  groups:" setup/index.ts 2>/dev/null && return 0
   return 1
 }
 
@@ -68,30 +66,6 @@ if need_install; then
   if ! grep -q "^import './whatsapp.js';" src/channels/index.ts; then
     echo "import './whatsapp.js';" >> src/channels/index.ts
   fi
-
-  # Register the setup steps in setup/index.ts's STEPS map. node (not sed) —
-  # sed's in-place + escape semantics differ between BSD (macOS) and GNU.
-  node -e '
-    const fs = require("fs");
-    const p = "setup/index.ts";
-    let s = fs.readFileSync(p, "utf-8");
-    let changed = false;
-    if (!s.includes("\047whatsapp-auth\047:")) {
-      s = s.replace(
-        /(register: \(\) => import\(\x27\.\/register\.js\x27\),)/,
-        "$1\n  \x27whatsapp-auth\x27: () => import(\x27./whatsapp-auth.js\x27),"
-      );
-      changed = true;
-    }
-    if (!/^\s*groups:\s/m.test(s)) {
-      s = s.replace(
-        /(register: \(\) => import\(\x27\.\/register\.js\x27\),)/,
-        "$1\n  groups: () => import(\x27./groups.js\x27),"
-      );
-      changed = true;
-    }
-    if (changed) fs.writeFileSync(p, s);
-  '
 
   log "Installing Baileys + QR + pino (pinned)…"
   pnpm install \

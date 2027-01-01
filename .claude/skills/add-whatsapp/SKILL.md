@@ -9,7 +9,7 @@ Adds WhatsApp support via the native Baileys adapter (no Chat SDK bridge).
 
 ## Install
 
-NanoClaw doesn't ship channels in trunk. This skill copies the native WhatsApp (Baileys) adapter and its `whatsapp-auth` setup step in from the `channels` branch. No Chat SDK bridge.
+This skill copies the native WhatsApp adapter and the optional `groups` setup step from the `channels` branch. Pairing uses the checkout's existing `whatsapp-auth` step.
 
 ### Pre-flight (idempotent)
 
@@ -20,7 +20,6 @@ Skip to **Credentials** if all of these are already in place:
 - `src/channels/whatsapp.test.ts` exists
 - `src/channels/index.ts` contains `import './whatsapp.js';`
 - `setup/whatsapp-auth.ts` and `setup/groups.ts` both exist
-- `setup/index.ts`'s `STEPS` map contains both `'whatsapp-auth':` and `groups:`
 - `@whiskeysockets/baileys`, `qrcode`, `pino` are listed in `package.json` dependencies
 - `.claude/skills/add-whatsapp/scripts/wa-qr-browser.ts` exists (ships with this skill)
 
@@ -38,7 +37,6 @@ git fetch origin channels
 git show origin/channels:src/channels/whatsapp.ts                      > src/channels/whatsapp.ts
 git show origin/channels:src/channels/whatsapp-registration.test.ts    > src/channels/whatsapp-registration.test.ts
 git show origin/channels:src/channels/whatsapp.test.ts                 > src/channels/whatsapp.test.ts
-git show origin/channels:setup/whatsapp-auth.ts                        > setup/whatsapp-auth.ts
 git show origin/channels:setup/groups.ts                               > setup/groups.ts
 ```
 
@@ -50,22 +48,16 @@ Append to `src/channels/index.ts` (skip if already present):
 import './whatsapp.js';
 ```
 
-### 4. Register the setup steps
+The setup dispatcher discovers the copied `setup/groups.ts` step. WhatsApp
+pairing uses the existing `setup/whatsapp-auth.ts` step.
 
-In `setup/index.ts`, add these entries to the `STEPS` map (skip lines already present):
-
-```typescript
-groups: () => import('./groups.js'),
-'whatsapp-auth': () => import('./whatsapp-auth.js'),
-```
-
-### 5. Install the adapter packages (pinned)
+### 4. Install the adapter packages (pinned)
 
 ```bash
 pnpm install @whiskeysockets/baileys@7.0.0-rc.9 qrcode@1.5.4 @types/qrcode@1.5.6 pino@9.6.0
 ```
 
-### 6. Build and validate
+### 5. Build and validate
 
 ```bash
 pnpm run build

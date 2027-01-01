@@ -1,7 +1,7 @@
 # NanoClaw Debug Checklist
 
 Run commands from the repository root. See [OPERATIONS.md](OPERATIONS.md) for
-the canonical build/test/restart matrix and [db.md](db.md) before inspecting
+build, verification, and restart commands and [db.md](db.md) before inspecting
 session databases.
 
 ## Quick status
@@ -213,32 +213,6 @@ A fresh container is not killed merely because it picked up old backlog.
 
 Do not “fix” liveness by changing session DBs to WAL or by allowing both host
 and container to write the same SQLite file.
-
-## Build/restart matrix
-
-Host `src/` change:
-
-```bash
-pnpm run build
-pnpm run service:restart
-```
-
-Runner `container/agent-runner/src/` change:
-
-```bash
-cd container/agent-runner && bun test
-```
-
-Runner source is bind-mounted; stop existing agent containers so the next wake
-starts a fresh Bun process. No image rebuild is required for source-only
-changes.
-
-Image/dependency/Dockerfile change:
-
-```bash
-./container/build.sh
-pnpm run service:restart
-```
 
 ## Database safety
 

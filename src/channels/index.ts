@@ -1,10 +1,9 @@
 // Channel self-registration barrel.
 // Each import triggers the channel module's registerChannelAdapter() call.
 //
-// Main ships with one default channel — `cli`, the always-on local-terminal
-// channel. Other channel skills (/add-slack, /add-discord, /add-whatsapp,
-// ...) copy their module from the `channels` branch and append a
-// self-registration import below.
+// The local CLI, Telegram, and Signal ship in this checkout.
+// Channel skills copy other adapters from the `channels` branch and append
+// their self-registration imports below.
 
 import './cli.js';
 import './telegram.js';

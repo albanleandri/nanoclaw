@@ -86,11 +86,25 @@ NanoClaw service; running containers keep their previous image until restarted.
 
 ## Setup
 
+Use `pnpm run setup:step -- whatsapp-auth` for standalone WhatsApp pairing
+after installing the WhatsApp adapter. The optional `groups` step becomes
+available when the adapter installer supplies `setup/groups.ts`. The old `pnpm run auth` entry targeted
+a removed source file.
+
 ```bash
 pnpm run setup:bootstrap
 pnpm run setup:step -- environment
 pnpm run setup:step -- timezone -- --tz <your-timezone>
 ```
+
+### Telegram bot routing
+
+Configure send-only pool bots with numbered `TELEGRAM_BOT_POOL_<n>_TOKEN`
+variables. The host orders them by number and uses the legacy comma-separated
+`TELEGRAM_BOT_POOL` only when no numbered tokens are configured. An explicit
+`bot_index` selects a pool identity. Set `TELEGRAM_APPROVALS_BOT_TOKEN` to route
+admin approval cards to a dedicated approvals bot. The approver needs to open
+a DM with that bot before it can send a card.
 
 ### Signal foundation and outbound-only destinations
 
@@ -189,6 +203,12 @@ pnpm exec tsc -p container/agent-runner/tsconfig.json --noEmit
 cd container/agent-runner && bun test
 cd container/agent-runner && bun run test:coverage
 ```
+
+The host tests exercise routing and delivery with test adapters. The Bun tests
+exercise the runner and session DB contract. For a container smoke without a
+provider call, run `pnpm run smoke:rtk-shell` after building the agent image.
+To verify live channel and provider delivery, send a message through a wired
+test channel and confirm the reply arrives there.
 
 ## Trusted-host integrations
 
