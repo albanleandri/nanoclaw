@@ -1,0 +1,12 @@
+{
+  "databases": [
+    "data/v2.db",
+    "groups/telegram_main/investments.db",
+    "groups/telegram_main/polymarket_cache.db",
+    "groups/main/stock_screener.db",
+    "groups/telegram_main/tips/tips.db"
+  ],
+  "files": {
+    "tips_config.json": "groups/telegram_main/tips/config.json"
+  }
+}

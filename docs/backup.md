@@ -46,16 +46,19 @@ This runs at 03:00 UTC daily. Check the log at `~/nanoclaw-backups/cron.log`.
 | Item                           | Description                                                                                                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `data/v2.db`                   | Central DB — the source of truth for persistent state: users, roles, agent groups, messaging groups, wirings, schedules, approvals, and other non-per-session data |
-| Configured per-group databases | The explicit database paths listed in `scripts/backup.sh`; missing optional databases are skipped                                                                  |
-| Configured per-group state     | The explicit JSON state paths copied by `scripts/backup.sh`; missing optional files are skipped                                                                    |
+| Configured per-group databases | The database paths listed in `scripts/backup-files.json`; missing optional databases are skipped                                                                  |
+| Configured per-group state     | The state paths listed in `scripts/backup-files.json`; missing optional files are skipped                                                                    |
 
-The per-group file list is explicit rather than discovered automatically. When
-adding a new persistent group database or state file, add it to
-`scripts/backup.sh` so it is included in future snapshots.
+When adding a persistent group database or state file to the rotating
+snapshots, add its path to `scripts/backup-files.json`. Both backup and restore
+use that manifest.
 
 **What is intentionally not backed up:**
 
-- **Per-session databases.** Each session has an `inbound.db` and `outbound.db` under `data/v2-sessions/<agent-group>/<session>/`. These are an ephemeral IO surface between the host and a running container — the central DB is the source of truth for persistent state, so the session DBs are not snapshotted.
+- **Per-session databases.** Queued messages, delivery history, and session
+  schedules live under `data/v2-sessions/<agent-group>/<session>/`. If a
+  migration touches session files, take separate snapshots with the affected
+  writers stopped and include them in the rollback rehearsal.
 - **Credentials.** The owner-only `.env` may contain channel tokens and legacy provider credentials. It is not copied into containers or backups; recover supported credentials from OneCLI Agent Vault after a restore. Trusted-host integration credentials under `data/private-integrations/` are also excluded and must be reprovisioned through the host-only safe-entry flow before a restored profile is enabled.
 
 The databases are backed up using the [better-sqlite3 online backup API](https://github.com/WiseLibs/better-sqlite3/blob/master/docs/api.md#backupdestination-options---promise), which is safe to run while the service is live.
@@ -68,29 +71,45 @@ The databases are backed up using the [better-sqlite3 online backup API](https:/
 bash scripts/restore.sh --list
 ```
 
-### Step 2 — Restore
+### Step 2 — Stop writers and restore
+
+Stop the host and its agent containers before restoring. Wait for any
+separate jobs that write the affected files, such as a scheduled importer.
+On the standard Linux user service:
 
 ```bash
-# Restore the most recent backup (interactive confirmation)
+systemctl --user stop nanoclaw
 bash scripts/restore.sh --backup latest
-
-# Restore a specific snapshot
-bash scripts/restore.sh --backup 2026-06-20T03-00-00Z
-
-# Skip the confirmation prompt
-bash scripts/restore.sh --backup latest --yes
 ```
 
-The restore script will:
+Use the installed service's stop command if the checkout uses a different
+service manager. Keep the host stopped until the restore finishes. The
+restore command refuses to proceed while a host socket path is present. See
+the [debug checklist](DEBUG_CHECKLIST.md#quick-status) for stale sockets.
 
-1. Stop the NanoClaw service
-2. Snapshot the current state to `~/nanoclaw-backups/pre-restore-<timestamp>/` (safety net)
-3. Overwrite all backed-up files from the chosen snapshot
-4. Restart the service
+Use `--backup <name>` to select a snapshot listed in step 1. Use `--yes` for
+a noninteractive restore after the writers are stopped.
 
-The pre-restore snapshot is kept so you can undo a bad restore by running restore again pointing to it.
+Restore checks the selected SQLite files before replacing any target. It
+creates a `pre-restore-*` snapshot of the files it is about to replace. Use
+`--backup <pre-restore-name>` to recover those copies if needed. The
+`absent_before_restore` entry in that snapshot's manifest identifies any
+files created by the restore that did not have prior contents. Review those
+files separately if you need to return to the exact earlier state.
 
-### Step 3 — Re-inject credentials
+### Step 3 — Start and verify the host
+
+On the standard Linux user service:
+
+```bash
+systemctl --user start nanoclaw
+pnpm run service:status
+```
+
+Use the previous code and image when you are restoring as part of a version
+rollback. Verify the affected workflow and representative persisted records.
+
+### Step 4 — Recover credentials if needed
 
 Credentials were not included in the backup. After restore, ensure OneCLI Agent Vault is available and re-inject secrets if needed:
 
@@ -115,17 +134,11 @@ ncl integrations enable <profile> --expected-version <new-version>
 Do not copy a credential into `v2.db`, a backup, an agent workspace, a prompt,
 or a skill. See [host-integrations.md](host-integrations.md#restore-behavior).
 
-### Step 4 — Verify
-
-Confirm the service is healthy:
-
-```bash
-pnpm run service:status
-```
-
 ## Rotation policy
 
-The 3 most recent timestamped directories are kept. Older ones are deleted automatically at the end of each backup run.
+The 3 most recent rotating snapshots are kept. Rotation leaves
+`pre-restore-*` snapshots in place. Keep release rollback snapshots outside
+the rotating directory until their rollout checks are complete.
 
 ## Configuration
 

@@ -23,6 +23,30 @@ A release is cut by a maintainer publishing it. The trigger is a `package.json` 
 - **Minor items** as single plain bullets at the bottom of the entry, no bold lead-in.
 - **No PR numbers** in the user-facing prose. PR references can live in the GitHub Release's `## Contributors` section.
 
+## Retiring runtime interfaces or data formats
+
+1. Inventory callers before removal. Include current runtime registrations,
+   optional installers, scheduled jobs, operator scripts, downstream
+   integrations you can inspect, and persisted records that still use the
+   old format. Record the checks and any callers you could not verify.
+2. Stage removals that have live callers. Keep the compatibility path while
+   moving callers to the replacement. Watch usage of the old path and
+   failures in the replacement for at least one full cycle of the
+   least-frequent known caller. Use existing logs, job history, and smoke
+   checks where they cover the path. Review any unknown callers before
+   deciding when to remove compatibility.
+3. Rehearse rollback in a disposable checkout. Save the previous commit,
+   any image version needed to run it, and snapshots of affected state
+   outside normal backup rotation. If the change migrates data, apply it
+   to representative copies, then exercise the rollback with the previous
+   runtime. Verify startup, the affected workflow, and recovery of the data
+   that changed. Record how to preserve writes accepted after the migration
+   if rolling back would displace them. Use the [backup and restore
+   procedure](docs/backup.md#restore-procedure) for files it covers.
+4. Record the evidence, observation window, rollback result, and rollback
+   trigger in the release notes or handoff. An observed call into the retired
+   path or a failed replacement check warrants pausing the removal.
+
 ## Publishing the release
 
 1. Bump `package.json` and add a `CHANGELOG.md` entry in the same commit (commit message: `chore: bump version to vX.Y.Z`).

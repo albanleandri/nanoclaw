@@ -5,9 +5,8 @@
 # Manual: bash scripts/backup.sh
 #
 # What is backed up:
-#   - All SQLite databases (hot-backup via Node, safe while the service is live)
-#   - JSON state files
-#   - Tips config
+#   - SQLite databases and state files listed in backup-files.json
+#   - SQLite uses the online backup API while the service runs
 #
 # Credentials (.env, container env) are intentionally excluded — they are
 # managed by OneCLI Agent Vault and do not need to be in the backup.
@@ -37,33 +36,26 @@ mkdir -p "$DEST"
 chmod 700 "$DEST"
 
 # --- SQLite databases (online backup, safe while live) ---
-# V2 uses data/v2.db for the central DB (replaces V1's store/messages.db).
-# Per-session inbound.db/outbound.db live in data/v2-sessions/ and are
-# ephemeral — the central DB is the source of truth for persistent state.
-
-DATABASES=(
-  "$PROJECT_ROOT/data/v2.db"
-  "$PROJECT_ROOT/groups/telegram_main/investments.db"
-  "$PROJECT_ROOT/groups/telegram_main/polymarket_cache.db"
-  "$PROJECT_ROOT/groups/main/stock_screener.db"
-  "$PROJECT_ROOT/groups/telegram_main/tips/tips.db"
-)
-
+# The manifest is shared by backup and restore. Session databases are outside
+# this rotating snapshot.
+MANIFEST="$SCRIPT_DIR/backup-files.json"
+database_paths="$(node -p "require(process.argv[1]).databases.join('\n')" "$MANIFEST")"
+mapfile -t DATABASES <<< "$database_paths"
+DATABASES=("${DATABASES[@]/#/$PROJECT_ROOT/}")
 node "$SCRIPT_DIR/backup-dbs.mjs" --dest "$DEST" "${DATABASES[@]}"
 
 # --- Config and state files ---
 
-copy_if_exists() {
-  local src="$1" dst_name="$2"
-  if [ -f "$src" ]; then
-    cp "$src" "$DEST/$dst_name"
-    log "copied: $dst_name"
+state_paths="$(node -p "Object.entries(require(process.argv[1]).files).map(pair => pair.join('\t')).join('\n')" "$MANIFEST")"
+while IFS=$'\t' read -r backup_name relative_path; do
+  [[ -n "$backup_name" ]] || continue
+  if [[ -f "$PROJECT_ROOT/$relative_path" ]]; then
+    cp "$PROJECT_ROOT/$relative_path" "$DEST/$backup_name"
+    log "copied: $backup_name"
   else
-    log "SKIP: $dst_name (not found)"
+    log "SKIP: $backup_name (not found)"
   fi
-}
-
-copy_if_exists "$PROJECT_ROOT/groups/telegram_main/tips/config.json" "tips_config.json"
+done <<< "$state_paths"
 
 # Write a short manifest
 {
@@ -83,7 +75,7 @@ log "latest → $TIMESTAMP"
 # --- Rotate: keep at most KEEP backups ---
 
 mapfile -t ALL_BACKUPS < <(
-  find "$BACKUP_ROOT" -maxdepth 1 -mindepth 1 -type d | sort
+  find "$BACKUP_ROOT" -maxdepth 1 -mindepth 1 -type d -name '????-??-??T??-??-??Z' | sort
 )
 
 EXCESS=$(( ${#ALL_BACKUPS[@]} - KEEP ))
@@ -94,4 +86,4 @@ if [ "$EXCESS" -gt 0 ]; then
   done
 fi
 
-log "Done. Backups kept: $(find "$BACKUP_ROOT" -maxdepth 1 -mindepth 1 -type d | wc -l)"
+log "Done. Rotating snapshots kept: $(( ${#ALL_BACKUPS[@]} - (EXCESS > 0 ? EXCESS : 0) ))"
