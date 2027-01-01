@@ -8,11 +8,8 @@ import { getContainerConfig } from '../db/container-configs.js';
 import { getProviderProfile } from '../db/provider-profiles.js';
 import { createSession, getSession } from '../db/sessions.js';
 import { resolveEffectiveProviderConfig } from '../providers/effective-provider.js';
-import { resolveEffectiveRuntimeSelection } from '../providers/effective-runtime.js';
-import {
-  getRuntimeDescriptorByContainerFactory,
-  requireRuntimeDescriptor,
-} from '../providers/runtime-descriptor-registry.js';
+import { resolveEffectiveRuntime } from '../providers/effective-runtime.js';
+import { requireRuntimeDescriptor } from '../providers/runtime-descriptor-registry.js';
 import { verifyProviderProfile, type ProviderVerifyResult } from '../providers/provider-verifier-registry.js';
 import { initSessionFolder, openInboundDb, writeSessionMessageIfAbsent } from '../session-manager.js';
 import type { ProviderProfileRow, Session } from '../types.js';
@@ -106,9 +103,7 @@ export function resolveFallbackCandidate(
   const config = configFromDb(configRow, group);
   config.providerProfileId = profile.id;
   const effective = resolveEffectiveProviderConfig({ agent_provider: null, provider_profile_id: profile.id }, config);
-  const runtime = resolveEffectiveRuntimeSelection(effective);
-  const descriptor = getRuntimeDescriptorByContainerFactory(effective.provider);
-  if (!descriptor || descriptor.id !== runtime.runtimeId) throw new Error('Fallback runtime resolution mismatch');
+  const { selection: runtime, descriptor } = resolveEffectiveRuntime(effective);
   const planned = compileEffectiveSessionPlan({
     config,
     effectiveProvider: effective,

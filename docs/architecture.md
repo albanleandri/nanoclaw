@@ -258,6 +258,10 @@ The Claude runner remains on `@anthropic-ai/claude-agent-sdk`. The Codex path
 uses `codex app-server`. Generic OpenAI-compatible profiles are text-only
 until function calling is verified through the real credential route.
 
+Container startup, delegated-task admission, and fallback candidate evaluation
+resolve the runtime selection and its descriptor together from the effective
+provider configuration.
+
 Before spawn, the host compiles a `SessionRuntimePlan` from:
 
 - the effective provider/runtime;

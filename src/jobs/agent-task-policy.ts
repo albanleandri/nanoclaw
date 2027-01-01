@@ -5,9 +5,8 @@ import { getAgentGroup } from '../db/agent-groups.js';
 import { getContainerConfig } from '../db/container-configs.js';
 import { hasDestination } from '../modules/agent-to-agent/db/agent-destinations.js';
 import { resolveEffectiveProviderConfig } from '../providers/effective-provider.js';
-import { assertRuntimeSelectionParity, resolveEffectiveRuntimeSelection } from '../providers/effective-runtime.js';
+import { resolveEffectiveRuntime } from '../providers/effective-runtime.js';
 import type { EffectiveRuntimeSelection } from '../providers/runtime-descriptor.js';
-import { getRuntimeDescriptorByContainerFactory } from '../providers/runtime-descriptor-registry.js';
 import { validateAgentTaskEnvelope, type AgentTaskEnvelope } from './agent-task-envelope.js';
 
 export interface AgentTaskAdmission {
@@ -37,10 +36,7 @@ export function authorizeAgentTask(input: {
   if (!row) throw new Error(`Assignee container config not found: ${group.id}`);
   const config = configFromDb(row, group);
   const effectiveProvider = resolveEffectiveProviderConfig({ agent_provider: null, provider_profile_id: null }, config);
-  const runtime = resolveEffectiveRuntimeSelection(effectiveProvider);
-  assertRuntimeSelectionParity(effectiveProvider, runtime);
-  const runtimeDescriptor = getRuntimeDescriptorByContainerFactory(effectiveProvider.provider);
-  if (!runtimeDescriptor) throw new Error(`Assignee runtime is not installed: ${effectiveProvider.provider}`);
+  const { selection: runtime, descriptor: runtimeDescriptor } = resolveEffectiveRuntime(effectiveProvider);
   const planned = compileEffectiveSessionPlan({
     config,
     effectiveProvider,

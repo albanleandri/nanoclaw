@@ -2,22 +2,21 @@ import { describe, expect, it } from 'vitest';
 
 import type { ProviderProfileRow } from '../types.js';
 import type { EffectiveProviderConfig } from './effective-provider.js';
-import {
-  assertRuntimeSelectionParity,
-  modelEndpointProfileFromRow,
-  resolveEffectiveRuntimeSelection,
-} from './effective-runtime.js';
+import { modelEndpointProfileFromRow, resolveEffectiveRuntime } from './effective-runtime.js';
 
-describe('resolveEffectiveRuntimeSelection', () => {
+describe('resolveEffectiveRuntime', () => {
   it('maps the provider factory while retaining model selection and state', () => {
     const config: EffectiveProviderConfig = { provider: 'claude', model: 'opus', runtimeStateKey: 'claude' };
-    expect(resolveEffectiveRuntimeSelection(config)).toEqual({
+    const { selection, descriptor } = resolveEffectiveRuntime(config);
+    expect(selection).toEqual({
       runtimeId: 'claude-sdk',
       endpointProfileId: undefined,
       model: 'opus',
       effort: undefined,
       runtimeStateKey: 'claude',
     });
+    expect(descriptor.id).toBe(selection.runtimeId);
+    expect(descriptor.containerFactory).toBe(config.provider);
   });
 
   it('carries endpoint profile identity and effort through', () => {
@@ -34,14 +33,15 @@ describe('resolveEffectiveRuntimeSelection', () => {
         authMode: 'onecli-secret',
       },
     };
-    const selection = resolveEffectiveRuntimeSelection(config);
+    const { selection, descriptor } = resolveEffectiveRuntime(config);
     expect(selection.runtimeId).toBe('openai-protocol-loop');
     expect(selection.endpointProfileId).toBe('p1');
     expect(selection.effort).toBe('high');
+    expect(descriptor.id).toBe(selection.runtimeId);
   });
 
   it('throws when no runtime maps to the provider factory', () => {
-    expect(() => resolveEffectiveRuntimeSelection({ provider: 'nonexistent', runtimeStateKey: 'nonexistent' })).toThrow(
+    expect(() => resolveEffectiveRuntime({ provider: 'nonexistent', runtimeStateKey: 'nonexistent' })).toThrow(
       /no runtime descriptor/i,
     );
   });
@@ -68,22 +68,5 @@ describe('runtime selection compatibility helpers', () => {
       authRef: 'secret',
       defaultModel: 'gpt-x',
     });
-  });
-
-  it('detects parity violations without rejecting matching selections', () => {
-    const config: EffectiveProviderConfig = {
-      provider: 'codex',
-      model: 'gpt',
-      effort: 'low',
-      runtimeStateKey: 'codex',
-    };
-    expect(() => assertRuntimeSelectionParity(config, resolveEffectiveRuntimeSelection(config))).not.toThrow();
-    expect(() =>
-      assertRuntimeSelectionParity(config, {
-        runtimeId: 'codex-app-server',
-        model: 'WRONG',
-        runtimeStateKey: 'codex',
-      }),
-    ).toThrow(/parity/i);
   });
 });

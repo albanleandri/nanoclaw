@@ -4,9 +4,7 @@ import { compileEffectiveSessionPlan } from './capabilities/compile-session-plan
 import { compileContainerLaunchPlan } from './container-launch-plan.js';
 import type { ContainerConfig } from './container-config.js';
 import type { EffectiveProviderConfig } from './providers/effective-provider.js';
-import { resolveEffectiveRuntimeSelection } from './providers/effective-runtime.js';
-import { requireRuntimeDescriptor } from './providers/runtime-descriptor-registry.js';
-import './providers/runtime-descriptors/index.js';
+import { resolveEffectiveRuntime } from './providers/effective-runtime.js';
 
 const baseConfig: ContainerConfig = {
   mcpServers: {},
@@ -23,12 +21,12 @@ describe.each([
 ] as const)('%s startup contract', (_name, effective) => {
   it('compiles stale persisted skills out and produces a runnable launch command', async () => {
     const effectiveProvider: EffectiveProviderConfig = { ...effective };
-    const runtime = resolveEffectiveRuntimeSelection(effectiveProvider);
+    const { selection: runtime, descriptor: runtimeDescriptor } = resolveEffectiveRuntime(effectiveProvider);
     const planned = compileEffectiveSessionPlan({
       config: structuredClone(baseConfig),
       effectiveProvider,
       runtime,
-      runtimeDescriptor: requireRuntimeDescriptor(runtime.runtimeId),
+      runtimeDescriptor,
     });
 
     expect(planned.skippedSkills).toEqual(['skill-removed-from-install']);

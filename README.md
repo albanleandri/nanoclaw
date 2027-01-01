@@ -52,7 +52,7 @@ external services, so least privilege still matters.
 
 **Skills over features.** Trunk stays focused on the registry, orchestration, and the provider/runtime paths that are part of the base system. Optional channel adapters and provider integrations are installed by skills from long-lived branches such as `channels` and `providers`. You run `/add-telegram`, `/add-opencode`, etc. and the skill copies exactly the module(s) you need into your fork. No feature you didn't ask for.
 
-**Provider-aware, not provider-shaped.** The container runner stays on Bun and `@anthropic-ai/claude-agent-sdk`, with Claude as the default provider. NanoClaw also has provider adapter boundaries for Codex-like and future runners: provider, model, effort, skills, MCP servers, and shared resources are selected per agent group and materialized into a neutral agent profile plus provider-native project docs. The host resolves a separate runtime descriptor in shadow and compiles required capability bindings before spawn.
+**Provider-aware, not provider-shaped.** The container runner stays on Bun and `@anthropic-ai/claude-agent-sdk`, with Claude as the default provider. NanoClaw also has provider adapter boundaries for Codex-like and future runners: provider, model, effort, skills, MCP servers, and shared resources are selected per agent group and materialized into a neutral agent profile plus provider-native project docs. The host resolves the runtime and its descriptor together to compile capability bindings, vet delegated work, and evaluate fallback candidates.
 
 ## What It Supports
 
@@ -141,7 +141,7 @@ This keeps the base system lean, and every fork stays focused — users get the 
 messaging apps → host process (router) → inbound.db → container (Bun agent-runner, selected provider) → outbound.db → host process (delivery) → messaging apps
 ```
 
-A single Node host orchestrates per-session agent containers. When a message arrives, the host routes it via the entity model (user → messaging group → agent group → session), writes it to the session's `inbound.db`, and wakes the container. Before spawn, the host maps the effective provider configuration to a runtime descriptor, verifies migration parity, resolves the requested capability set, and removes MCP configuration from tool-less runtimes. The Bun agent-runner inside the container polls `inbound.db`, invokes the selected provider, and writes responses to `outbound.db`. The host polls `outbound.db` and delivers back through the channel adapter.
+A single Node host orchestrates per-session agent containers. When a message arrives, the host routes it via the entity model (user → messaging group → agent group → session), writes it to the session's `inbound.db`, and wakes the container. Before spawn, the host maps the effective provider configuration to a runtime descriptor, resolves the requested capability set, and removes MCP configuration from tool-less runtimes. The Bun agent-runner inside the container polls `inbound.db`, invokes the selected provider, and writes responses to `outbound.db`. The host polls `outbound.db` and delivers back through the channel adapter.
 
 The host normally writes the inbound database, and the runner writes the outbound database. See the [session database reference](docs/db-session.md) for ownership and maintenance exceptions. Channel and provider adapters register at startup.
 

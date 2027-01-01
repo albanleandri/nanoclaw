@@ -49,7 +49,12 @@ retarget or complete a turn; child-agent events count only as liveness. Native
 agent message becomes NanoClaw's result (commentary and unfinished deltas do
 not).
 
-The runtime/model split is currently additive. Spawn still uses the compatibility provider fields, while the host resolves an `EffectiveRuntimeSelection` in shadow and verifies model, effort, profile, and state-key parity. Explicit runtime IDs are not yet persisted.
+The host resolves an `EffectiveRuntimeSelection` and its runtime descriptor
+together from the effective provider configuration. Container startup, task
+delegation, auxiliary routing, and fallback use the same resolver. A legacy
+provider without a descriptor can still launch without a compiled capability
+plan. Verified native-tool profiles, delegated tasks, and fallback candidates
+require a descriptor.
 
 ## Operator commands
 

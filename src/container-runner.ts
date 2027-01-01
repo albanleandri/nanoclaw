@@ -66,9 +66,7 @@ import {
 } from './providers/provider-container-registry.js';
 import { claudeCompactWindowEnv } from './providers/claude-compact-window.js';
 import { resolveEffectiveProviderConfig, type EffectiveProviderConfig } from './providers/effective-provider.js';
-import { assertRuntimeSelectionParity, resolveEffectiveRuntimeSelection } from './providers/effective-runtime.js';
-import type { EffectiveRuntimeSelection } from './providers/runtime-descriptor.js';
-import { getRuntimeDescriptorByContainerFactory } from './providers/runtime-descriptor-registry.js';
+import { resolveEffectiveRuntime, type ResolvedEffectiveRuntime } from './providers/effective-runtime.js';
 import {
   heartbeatPath,
   markContainerRunning,
@@ -145,27 +143,18 @@ export async function drainContainerWakes(sessionIds: Iterable<string>): Promise
   await Promise.allSettled(pending);
 }
 
-interface RuntimeShadowLogger {
-  debug: (message: string, metadata?: Record<string, unknown>) => void;
-  warn: (message: string, metadata?: Record<string, unknown>) => void;
-}
-
-/**
- * Compute the additive runtime selection and verify it agrees with the
- * compatibility provider config. Shadow failures are non-fatal in Phase A.
- */
-export function computeRuntimeShadow(
+/** Legacy providers can still spawn without a descriptor-backed capability plan. */
+export function resolveRuntimeForSpawn(
   effectiveProvider: EffectiveProviderConfig,
-  logger: RuntimeShadowLogger = log,
-): EffectiveRuntimeSelection | undefined {
+  logger: Pick<typeof log, 'debug' | 'warn'> = log,
+): ResolvedEffectiveRuntime | undefined {
   try {
-    const selection = resolveEffectiveRuntimeSelection(effectiveProvider);
-    assertRuntimeSelectionParity(effectiveProvider, selection);
-    logger.debug('runtime shadow selection', { ...selection });
-    return selection;
-    // eslint-disable-next-line no-catch-all/no-catch-all -- Phase A shadow resolution must remain non-fatal for compatibility
+    const resolved = resolveEffectiveRuntime(effectiveProvider);
+    logger.debug('runtime selection', { ...resolved.selection });
+    return resolved;
+    // eslint-disable-next-line no-catch-all/no-catch-all -- legacy provider resolution may lack a runtime descriptor
   } catch (err) {
-    logger.warn('runtime shadow resolution failed (non-fatal)', {
+    logger.warn('runtime descriptor could not be resolved', {
       provider: effectiveProvider.provider,
       err,
     });
@@ -257,9 +246,8 @@ async function spawnContainer(session: Session): Promise<void> {
   // and buildContainerArgs so we don't re-read.
   const groupConfig = materializeContainerJson(agentGroup.id);
   const effectiveProvider = resolveEffectiveProviderConfig(session, groupConfig);
-  const runtimeSelection = computeRuntimeShadow(effectiveProvider);
-  const runtimeDescriptor = getRuntimeDescriptorByContainerFactory(effectiveProvider.provider);
-  if (effectiveProvider.profile?.toolStrategy === 'native' && (!runtimeSelection || !runtimeDescriptor)) {
+  const effectiveRuntime = resolveRuntimeForSpawn(effectiveProvider);
+  if (effectiveProvider.profile?.toolStrategy === 'native' && !effectiveRuntime) {
     throw new Error(`Verified tool profile could not resolve runtime: ${effectiveProvider.provider}`);
   }
 
@@ -267,7 +255,8 @@ async function spawnContainer(session: Session): Promise<void> {
   // that cannot call tools receive no MCP server configuration.
   let planConfig = groupConfig;
   let sessionRuntimePlan: SessionRuntimePlan | undefined;
-  if (runtimeSelection && runtimeDescriptor) {
+  if (effectiveRuntime) {
+    const { selection: runtimeSelection, descriptor: runtimeDescriptor } = effectiveRuntime;
     const planned = compileEffectiveSessionPlan({
       config: groupConfig,
       effectiveProvider,
