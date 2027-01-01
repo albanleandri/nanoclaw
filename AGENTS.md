@@ -31,7 +31,7 @@
 - `./container/build.sh` — rebuild agent container image
 - `pnpm run smoke:rtk-shell` — release-acceptance smoke for the `run_shell` MCP
   tool inside the agent image (no provider call, no credentials)
-- `pnpm run backup` — backup all databases
+- `pnpm run backup` — snapshot configured databases, group state, and live schedule definitions
 
 **Agent-runner (Bun — separate package tree under `container/agent-runner/`):**
 

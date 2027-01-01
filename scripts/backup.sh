@@ -6,6 +6,7 @@
 #
 # What is backed up:
 #   - SQLite databases and state files listed in backup-files.json
+#   - Definitions of live session schedules
 #   - SQLite uses the online backup API while the service runs
 #
 # Credentials (.env, container env) are intentionally excluded — they are
@@ -24,16 +25,18 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
 BACKUP_ROOT="${NANOCLAW_BACKUP_DIR:-$HOME/nanoclaw-backups}"
+mkdir -p "$BACKUP_ROOT"
+BACKUP_ROOT="$(cd "$BACKUP_ROOT" && pwd)"
 KEEP=3
 
 TIMESTAMP="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
-DEST="$BACKUP_ROOT/$TIMESTAMP"
+SNAPSHOT="$BACKUP_ROOT/$TIMESTAMP"
 
 log() { echo "[backup] $*"; }
-log "Starting backup → $DEST"
+log "Starting backup → $SNAPSHOT"
 
-mkdir -p "$DEST"
-chmod 700 "$DEST"
+DEST="$(mktemp -d "$BACKUP_ROOT/.backup-XXXXXXXX")"
+trap 'rm -rf -- "$DEST"' EXIT
 
 # --- SQLite databases (online backup, safe while live) ---
 # The manifest is shared by backup and restore. Session databases are outside
@@ -43,6 +46,10 @@ database_paths="$(node -p "require(process.argv[1]).databases.join('\n')" "$MANI
 mapfile -t DATABASES <<< "$database_paths"
 DATABASES=("${DATABASES[@]/#/$PROJECT_ROOT/}")
 node "$SCRIPT_DIR/backup-dbs.mjs" --dest "$DEST" "${DATABASES[@]}"
+
+if [[ -f "$DEST/v2.db" ]]; then
+  (cd "$PROJECT_ROOT" && node --import tsx "$SCRIPT_DIR/schedule-backup.ts" export "$DEST/v2.db" "$DEST/schedules.json")
+fi
 
 # --- Config and state files ---
 
@@ -67,7 +74,10 @@ done <<< "$state_paths"
 # Protect all files (including backup.log)
 chmod 600 "$DEST"/* 2>/dev/null || true
 
-# --- Update 'latest' symlink ---
+# --- Publish the completed snapshot and update 'latest' ---
+
+node -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' "$DEST" "$SNAPSHOT"
+trap - EXIT
 
 ln -sfn "$TIMESTAMP" "$BACKUP_ROOT/latest"
 log "latest → $TIMESTAMP"

@@ -7,6 +7,8 @@ import { parseArgs } from 'node:util';
 
 import Database from 'better-sqlite3';
 
+import { exists, requireStoppedHost } from './backup-state.mjs';
+
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const backupRoot = path.resolve(process.env.NANOCLAW_BACKUP_DIR || path.join(os.homedir(), 'nanoclaw-backups'));
 const manifest = JSON.parse(await fs.readFile(new URL('./backup-files.json', import.meta.url), 'utf8'));
@@ -17,24 +19,6 @@ const statePaths = {
   'available_groups.json': 'data/ipc/telegram_main/available_groups.json',
   'current_tasks.json': 'data/ipc/telegram_main/current_tasks.json',
 };
-
-async function exists(file) {
-  try {
-    await fs.lstat(file);
-    return true;
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-}
-
-async function requireStoppedHost() {
-  for (const socket of ['data/ncl.sock', 'data/cli.sock']) {
-    if (await exists(path.join(projectRoot, socket))) {
-      throw new Error(`Found ${socket}. Stop NanoClaw and resolve any stale socket before restoring.`);
-    }
-  }
-}
 
 async function transfer(source, destination, database) {
   await fs.mkdir(path.dirname(destination), { recursive: true });
@@ -83,7 +67,7 @@ async function main() {
     if (await exists(source)) entries.push({ ...target, source });
   }
   if (!entries.length) throw new Error(`No supported backup files found in ${name}.`);
-  await requireStoppedHost();
+  await requireStoppedHost(projectRoot);
 
   for (const { source, relative, database } of entries) {
     if (!database) continue;
@@ -126,7 +110,7 @@ async function main() {
   );
   console.log(`[restore] Pre-restore state saved in ${safetyRoot}`);
 
-  await requireStoppedHost();
+  await requireStoppedHost(projectRoot);
   for (const { source, relative, database } of entries) {
     await transfer(source, path.join(projectRoot, relative), database);
   }
