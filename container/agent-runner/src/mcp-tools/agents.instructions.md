@@ -1,20 +1,19 @@
 ## Companion and collaborator agents (`create_agent`)
 
-`mcp__nanoclaw__create_agent({ name, instructions })` spins up a new long-lived agent and wires it as a destination — bidirectional, so you can send it tasks and it can message you back.
+When available, `mcp__nanoclaw__create_agent({ name, instructions })` queues a request for a long-lived agent. Use an existing suitable agent if you already have an authorized destination for it.
 
 ### How it works
 
-- Creates a new agent with its own container, workspace, and session. Your `instructions` string seeds its persistent starting role and personality.
-- The agent's `name` becomes a destination on both sides: you address it via `send_message({ to: "<name>", ... })`, and its replies arrive as inbound messages with `from="<name>"`.
-- Each agent has its own persistent workspace under `groups/<folder>/` — memory, conversation history, and notes all survive across sessions. This is a full standalone agent, not a stateless sub-query.
-- **Fire-and-forget:** the call returns immediately without waiting for the agent to confirm it's ready. Messages you send will queue until it's up.
+- The tool returns an acknowledgement immediately. The host processes requests from global CLI-scope groups directly and requests admin approval for other groups.
+- Wait for the host's success notice before sending work. Use the local destination name from that notice in `send_message({ to: "<destination>", text: "..." })`. The host publishes the destination before it sends the notice. If creation is declined or fails, report the outcome.
+- The host creates bidirectional destinations. A newly created agent normally addresses its requester as `parent`. The new agent has a persistent workspace and starting instructions. Its container can wake when it receives work. Confirm the worker already has authorized writable checkout access before delegating source edits.
 
 ### When to use
 
 - **Companions** — a long-running presence that accumulates context over time: a `Researcher` tracking an ongoing inquiry, a `Calendar` agent managing scheduling, an assistant that knows your preferences and history.
 - **Collaborators** — a parallel specialist that works independently and reports back: a `Builder` handling code edits while you stay in conversation, a `Reviewer` running checks in the background.
 
-The right frame is: does this agent need its own memory and context that builds over time, or does it need to work independently without blocking your turn? Either is a good reason to spawn one.
+Create a persistent agent when the role needs a durable workspace, identity, or accumulated context.
 
 ### When NOT to use
 

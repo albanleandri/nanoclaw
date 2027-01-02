@@ -3,8 +3,8 @@
 @AGENTS.md
 
 Use `AGENTS.md` as the canonical working agreement for this repository.
-Claude Code and Codex are development assistants; neither is the NanoClaw
-runtime stack.
+Development sessions with Claude Code or Codex are separate from NanoClaw
+provider sessions.
 
 Claude-specific notes:
 

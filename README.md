@@ -52,7 +52,7 @@ external services, so least privilege still matters.
 
 **Skills over features.** Trunk stays focused on the registry, orchestration, and the provider/runtime paths that are part of the base system. Optional channel adapters and provider integrations are installed by skills from long-lived branches such as `channels` and `providers`. You run `/add-telegram`, `/add-opencode`, etc. and the skill copies exactly the module(s) you need into your fork. No feature you didn't ask for.
 
-**Provider-aware, not provider-shaped.** The container runner stays on Bun and `@anthropic-ai/claude-agent-sdk`, with Claude as the default provider. NanoClaw also has provider adapter boundaries for Codex-like and future runners: provider, model, effort, skills, MCP servers, and shared resources are selected per agent group and materialized into a neutral agent profile plus provider-native project docs. The host resolves the runtime and its descriptor together to compile capability bindings, vet delegated work, and evaluate fallback candidates.
+**Provider runtimes.** The shared container runner runs on Bun. Claude is the default provider and uses `@anthropic-ai/claude-agent-sdk`. Codex, OpenCode, and OpenAI-compatible profiles use their own registered runtimes. Each agent group selects a provider, model, effort, skills, MCP servers, and shared resources. The host materializes these settings into a neutral agent profile and provider-native project docs. The host resolves the runtime and its descriptor together to compile capability bindings, vet delegated work, and evaluate fallback candidates.
 
 ## What It Supports
 

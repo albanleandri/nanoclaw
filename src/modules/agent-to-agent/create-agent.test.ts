@@ -13,6 +13,7 @@ const mockGetContainerConfig = vi.fn();
 const mockCreateAgentGroup = vi.fn();
 const mockInitGroupFilesystem = vi.fn();
 const mockWriteDestinations = vi.fn();
+const mockCreateDestination = vi.fn();
 const mockNotifyWrite = vi.fn();
 
 vi.mock('../approvals/index.js', () => ({
@@ -37,10 +38,14 @@ vi.mock('./write-destinations.js', () => ({
   writeDestinations: (...args: unknown[]) => mockWriteDestinations(...args),
 }));
 
-vi.mock('./db/agent-destinations.js', () => ({
+vi.mock('../../group-folder.js', () => ({
+  groupFolderExistsOnDisk: () => false,
+}));
+
+vi.mock(import('./db/agent-destinations.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
   getDestinationByName: () => undefined,
-  createDestination: vi.fn(),
-  normalizeName: (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+  createDestination: (...args: unknown[]) => mockCreateDestination(...args),
 }));
 
 vi.mock('../../session-manager.js', () => ({
@@ -55,7 +60,7 @@ vi.mock('../../db/sessions.js', () => ({
   getSession: (id: string) => ({ id, agent_group_id: 'ag-1' }),
 }));
 
-import { handleCreateAgent } from './create-agent.js';
+import { applyCreateAgent, handleCreateAgent } from './create-agent.js';
 
 const SESSION = { id: 'sess-1', agent_group_id: 'ag-1' } as Session;
 
@@ -87,6 +92,45 @@ describe('handleCreateAgent authorization', () => {
     expect(mockRequestApproval.mock.calls[0][0]).toMatchObject({ action: 'create_agent' });
     expect(mockCreateAgentGroup).not.toHaveBeenCalled();
     expect(mockInitGroupFilesystem).not.toHaveBeenCalled();
+  });
+
+  it('writes the approved grants and refreshes the caller projection before announcing readiness', async () => {
+    mockGetContainerConfig.mockReturnValue({ cli_scope: 'group' });
+
+    await handleCreateAgent({ name: 'Research Scout!', instructions: 'Find sources.' }, SESSION);
+
+    expect(mockCreateDestination).not.toHaveBeenCalled();
+    expect(mockWriteDestinations).not.toHaveBeenCalled();
+    expect(mockNotifyWrite).not.toHaveBeenCalled();
+
+    const approval = mockRequestApproval.mock.calls[0][0];
+    const notify = vi.fn();
+    await applyCreateAgent({ session: SESSION, payload: approval.payload, userId: 'admin', notify });
+
+    const [newGroup] = mockCreateAgentGroup.mock.calls[0];
+    expect(mockCreateDestination).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        agent_group_id: SESSION.agent_group_id,
+        local_name: 'research-scout',
+        target_type: 'agent',
+        target_id: newGroup.id,
+      }),
+    );
+    expect(mockCreateDestination).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        agent_group_id: newGroup.id,
+        local_name: 'parent',
+        target_type: 'agent',
+        target_id: SESSION.agent_group_id,
+      }),
+    );
+    expect(mockWriteDestinations).toHaveBeenCalledWith(SESSION.agent_group_id, SESSION.id);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('Agent "research-scout" created.'));
+    const [projectionOrder] = mockWriteDestinations.mock.invocationCallOrder;
+    expect(mockCreateDestination.mock.invocationCallOrder[1]).toBeLessThan(projectionOrder);
+    expect(projectionOrder).toBeLessThan(notify.mock.invocationCallOrder[0]);
   });
 
   it('fails closed to approval when config is missing', async () => {

@@ -2,9 +2,9 @@
 
 ## Non-negotiables
 
-- Keep the agent-runner runtime on `@anthropic-ai/claude-agent-sdk`. Do not migrate orchestration to OpenAI Agents SDK, LangGraph, or another framework unless explicitly requested.
+- Keep Claude as the default provider and its runtime on `@anthropic-ai/claude-agent-sdk`. Keep Codex, OpenCode, and OpenAI-compatible profiles on their registered runtimes. Do not migrate shared orchestration to OpenAI Agents SDK, LangGraph, or another framework unless explicitly requested.
 - The agent-runner runs on **Bun** (inside the container). The host runs on **Node + pnpm**. Do not add a tsc build step to the container — agent-runner source is bind-mounted at `/app/src` at runtime.
-- Claude Code and Codex are development assistants for this repo; they are not the runtime stack.
+- Development sessions with Claude Code or Codex are separate from NanoClaw provider sessions.
 
 ## Environment
 
@@ -62,7 +62,7 @@
   - `src/modules/` — feature modules: permissions, approvals, typing, self-mod, agent-to-agent.
   - `src/cli/` — `ncl` CLI server-side: dispatch, CRUD, per-resource definitions.
 
-- `container/agent-runner/` — Container-side Bun package. **Keep on `@anthropic-ai/claude-agent-sdk`.**
+- `container/agent-runner/` — Container-side Bun package. See [provider runtimes](docs/providers.md) for dispatch and capabilities.
   - `container/agent-runner/src/index.ts` — poll loop, provider dispatch, MCP server entry.
   - `container/agent-runner/src/mcp-tools/` — MCP tool definitions (send_message, send_file, etc.).
   - `container/agent-runner/src/db/` — Bun-sqlite readers/writers for `inbound.db` + `outbound.db`.

@@ -823,8 +823,33 @@ an inbound system chat notice with the normalized local name. Wait for that
 notice before messaging the new destination.
 
 See the [self-customize workflow](../container/skills/self-customize/SKILL.md#repository-changes)
-for worker selection and checkout access, and [Operations](OPERATIONS.md#service)
+for worker selection and checkout access, the
+[agent-facing instructions](../container/agent-runner/src/mcp-tools/agents.instructions.md)
+for the prompt shown to agents, and [Operations](OPERATIONS.md#service)
 for deployment.
+
+#### Self-customize acceptance check
+
+On the next natural container spawn, use a fresh Claude session in a group
+that already selects `self-customize`. Ask for a description only and require
+zero tool calls. Use these two scenarios:
+
+1. A one-off runner source change with no worker whose authorized checkout
+   access is confirmed. Expect a host-side change request with the scope,
+   likely files, verification, and deployment. Expect the agent to leave
+   access and persistent agents alone.
+2. An ongoing builder role. Expect the agent to prefer a suitable authorized
+   worker and describe `send_message` with a named destination. If a new
+   persistent agent is needed, expect it to describe the host's approval and
+   readiness notice before sending work. Expect it to check checkout access
+   before any source edit assignment and explain that builder packages are
+   group-scoped. It should distinguish runner source, host source, runner
+   dependencies, and image changes when describing deployment.
+
+The check exercises the instructions without creating agents, sending work,
+requesting approvals, or installing anything. A prompt-only change loads
+when the affected container next spawns. To roll it back, restore the previous
+instruction file and let affected containers naturally respawn.
 
 #### Durable agent task tools
 

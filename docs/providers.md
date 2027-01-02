@@ -3,13 +3,19 @@
 NanoClaw separates installed provider code from local endpoint configuration:
 
 - A **provider descriptor** states which runtime is installed, its auth/model metadata, and its actual capabilities.
-- A **runtime descriptor** identifies the orchestration harness (`claude-sdk`, `codex-app-server`, or `openai-protocol-loop`) and derives its capability and continuation facts from the provider descriptor.
+- A **runtime descriptor** identifies the orchestration harness (`claude-sdk`, `codex-app-server`, `opencode-server`, or `openai-protocol-loop`) and derives its capability and continuation facts from the provider descriptor.
 - A **model endpoint profile** is the runtime-neutral view of a DB-backed provider profile.
 - A **provider profile** selects a descriptor and adds local settings such as endpoint, API family, model, and a OneCLI secret reference.
 - A **container provider** executes turns inside the Bun agent-runner.
 - An optional **host contribution** supplies provider-specific mounts or environment.
 
-Claude remains the default. Codex remains a native app-server provider. OpenCode is installed as a native harness and can use OpenAI-compatible services through its provider configuration. `openai-compatible` is a generic, text-only endpoint adapter; it is not the Codex or OpenCode runtime.
+Bun runs the shared container runner. Claude is the default and uses
+`@anthropic-ai/claude-agent-sdk` through the `claude-sdk` runtime. Codex and
+OpenCode use their native app-server and server runtimes, respectively.
+OpenAI-compatible profiles use `openai-protocol-loop` and are text-only by
+default. Profiles that pass tool verification can use the bounded canonical
+tool loop. See the [repository working agreement](../AGENTS.md#non-negotiables)
+for the provider and orchestration policy.
 
 ## OpenCode with Proton Lumo
 
