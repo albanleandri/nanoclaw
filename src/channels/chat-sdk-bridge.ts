@@ -6,6 +6,7 @@
  */
 import { createHash, timingSafeEqual } from 'crypto';
 import http from 'http';
+import { types } from 'node:util';
 
 import {
   Chat,
@@ -331,6 +332,17 @@ function buildCardPart(part: CardPart): CardChild {
   }
 }
 
+function encodeAttachmentData(data: unknown): string {
+  if (Buffer.isBuffer(data)) return data.toString('base64');
+  if (types.isArrayBuffer(data)) return Buffer.from(data).toString('base64');
+  if (ArrayBuffer.isView(data)) {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64');
+  }
+  // fetchData returns bytes. Base64 strings are produced here for the host's
+  // inbound JSON contract, and have no encoding marker at the SDK boundary.
+  throw new TypeError('Unsupported attachment download payload');
+}
+
 export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter {
   const { adapter } = config;
   const transformText = (t: string): string => (config.transformOutboundText ? config.transformOutboundText(t) : t);
@@ -362,11 +374,11 @@ export function createChatSdkBridge(config: ChatSdkBridgeConfig): ChannelAdapter
         };
         if (att.fetchData) {
           try {
-            const buffer = await att.fetchData();
-            entry.data = buffer.toString('base64');
+            entry.data = encodeAttachmentData(await att.fetchData());
             // eslint-disable-next-line no-catch-all/no-catch-all -- one failed attachment must not discard the rest of the inbound message
-          } catch (err) {
-            log.warn('Failed to download attachment', { type: att.type, err });
+          } catch {
+            // Download errors can contain credential-bearing URLs or response data.
+            log.warn('Failed to download or encode attachment', { type: att.type });
           }
         }
         enriched.push(entry);

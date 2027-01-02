@@ -1,5 +1,7 @@
+import { createTelegramAdapter } from '@chat-adapter/telegram';
 import Database from 'better-sqlite3';
 import fs from 'fs';
+import path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { TEST_DIR, mockWakeContainer, mockIsContainerRunning } = vi.hoisted(() => ({
@@ -21,6 +23,9 @@ vi.mock('./config.js', async () => {
   return { ...actual, DATA_DIR: TEST_DIR };
 });
 
+vi.mock('./webhook-server.js', () => ({ registerWebhookAdapter: vi.fn() }));
+
+import { createChatSdkBridge } from './channels/chat-sdk-bridge.js';
 import {
   closeDb,
   createAgentGroup,
@@ -35,13 +40,14 @@ import { getUser, upsertUser } from './modules/permissions/db/users.js';
 import { deliverSessionMessages, setDeliveryAdapter } from './delivery.js';
 import { _sweepSessionForTesting } from './host-sweep.js';
 import { resetCommandInterceptorForTesting, routeInbound, setCommandInterceptor } from './router.js';
-import { inboundDbPath, outboundDbPath, resolveSession } from './session-manager.js';
+import { inboundDbPath, outboundDbPath, resolveSession, sessionDir } from './session-manager.js';
+import { log } from './log.js';
 
 function now(): string {
   return new Date().toISOString();
 }
 
-function seedTelegramMain(): void {
+function seedTelegramMain(channelType = 'telegram', platformId = '6413334350'): void {
   createAgentGroup({
     id: 'ag-telegram',
     name: 'Telegram Main',
@@ -51,8 +57,8 @@ function seedTelegramMain(): void {
   });
   createMessagingGroup({
     id: 'mg-telegram',
-    channel_type: 'telegram',
-    platform_id: '6413334350',
+    channel_type: channelType,
+    platform_id: platformId,
     name: 'Main Telegram',
     is_group: 0,
     unknown_sender_policy: 'public',
@@ -84,9 +90,146 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   resetCommandInterceptorForTesting();
   closeDb();
   if (fs.existsSync(TEST_DIR)) fs.rmSync(TEST_DIR, { recursive: true });
+});
+
+async function receiveTelegramDocument(filename: string, download: () => Response) {
+  const channelType = 'telegram_codex';
+  seedTelegramMain(channelType, 'telegram:42');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.endsWith('/getMe')) {
+        return Response.json({ ok: true, result: { id: 1, is_bot: true, username: 'test_bot' } });
+      }
+      if (url.endsWith('/getFile')) {
+        return Response.json({ ok: true, result: { file_path: 'documents/fixture' } });
+      }
+      if (url.endsWith('/documents/fixture')) return download();
+      if (url.endsWith('/sendChatAction')) return Response.json({ ok: true, result: true });
+      throw new Error('Unexpected request in Telegram fixture');
+    }),
+  );
+  const adapter = createTelegramAdapter({ botToken: 'test-token', mode: 'webhook', secretToken: 'test-secret' });
+  const bridge = createChatSdkBridge({ adapter, supportsThreads: false });
+  await bridge.setup({
+    onInbound: (platformId, threadId, message) =>
+      routeInbound({
+        channelType,
+        platformId,
+        threadId,
+        message: { ...message, content: JSON.stringify(message.content) },
+      }),
+    onInboundEvent: () => {},
+    onMetadata: () => {},
+    onAction: () => {},
+  });
+  try {
+    const pending: Promise<unknown>[] = [];
+    const response = await adapter.handleWebhook(
+      new Request('https://example.test/telegram', {
+        method: 'POST',
+        headers: { 'x-telegram-bot-api-secret-token': 'test-secret' },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            message_id: 2,
+            date: 1700000000,
+            chat: { id: 42, type: 'private' },
+            from: { id: 42, is_bot: false, first_name: 'Tester' },
+            caption: 'Attachment regression fixture',
+            document: { file_id: 'fixture', file_unique_id: 'fixture', file_name: filename },
+          },
+        }),
+      }),
+      { waitUntil: (task) => pending.push(task) },
+    );
+    expect(response.ok).toBe(true);
+    for (const task of pending) await task;
+    expect(mockWakeContainer).toHaveBeenCalledOnce();
+
+    const [{ id, agent_group_id }] = mockWakeContainer.mock.calls[0];
+    const db = new Database(inboundDbPath(agent_group_id, id), { readonly: true });
+    try {
+      const row = db.prepare('SELECT content FROM messages_in WHERE channel_type = ?').get(channelType) as {
+        content: string;
+      };
+      return { workspace: sessionDir(agent_group_id, id), content: JSON.parse(row.content) };
+    } finally {
+      db.close();
+    }
+  } finally {
+    await bridge.teardown();
+  }
+}
+
+describe('Telegram Codex attachment ingress', () => {
+  it.each([
+    ['fixture.md', Buffer.from('# Attachment fixture\r\n\r\nGrüezi 🌍\r\n'.repeat(100))],
+    ['fixture.bin', Buffer.from([0x00, 0x7f, 0x80, 0xff, 0x0d, 0x0a])],
+  ])('persists %s byte for byte from the Telegram download', async (filename, bytes) => {
+    const { workspace, content } = await receiveTelegramDocument(filename, () => new Response(Uint8Array.from(bytes)));
+    const [attachment] = content.attachments;
+    expect(attachment.name).toBe(filename);
+    expect(attachment.localPath).toMatch(/^inbox\//);
+    expect(attachment).not.toHaveProperty('data');
+    const saved = fs.readFileSync(path.join(workspace, attachment.localPath));
+    expect(saved).toEqual(bytes);
+  });
+
+  const backing = Uint8Array.of(0xee, 0xee, 0x00, 0x80, 0xff, 0x0d, 0xee, 0xee);
+  it.each([
+    ['Buffer', Buffer.from(backing.buffer, 2, 4)],
+    ['Uint8Array', backing.subarray(2, 6)],
+    ['Uint16Array', new Uint16Array(backing.buffer, 2, 2)],
+    ['DataView', new DataView(backing.buffer, 2, 4)],
+  ])('persists only the visible bytes of a %s payload', async (_label, payload) => {
+    const { workspace, content } = await receiveTelegramDocument('view.bin', () => {
+      // Inject an alternate adapter result via the SDK's body-less response path.
+      const response = new Response(null);
+      vi.spyOn(response, 'arrayBuffer').mockResolvedValue(payload as unknown as ArrayBuffer);
+      return response;
+    });
+    const saved = fs.readFileSync(path.join(workspace, content.attachments[0].localPath));
+    expect(saved).toEqual(Buffer.from([0x00, 0x80, 0xff, 0x0d]));
+  });
+
+  it.each([
+    ['an untagged string that looks like base64', () => 'AAEC/w=='],
+    ['an object with a toString method', () => ({ toString: () => 'AAEC/w==' })],
+    ['a null payload', () => null],
+    [
+      'a failed download',
+      () => {
+        throw new Error('test-only credential-bearing URL and response content');
+      },
+    ],
+  ])('keeps the message and skips the file for %s', async (_label, payload) => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    const { workspace, content } = await receiveTelegramDocument('rejected.bin', () => {
+      const response = new Response(null);
+      vi.spyOn(response, 'arrayBuffer').mockImplementation(async () => payload() as ArrayBuffer);
+      return response;
+    });
+    expect(content.text).toBe('Attachment regression fixture');
+    expect(content.attachments).toEqual([{ name: 'rejected.bin', type: 'file' }]);
+    expect(fs.existsSync(path.join(workspace, 'inbox'))).toBe(false);
+    const attachmentWarnings = warn.mock.calls.filter(([message]) => String(message).includes('attachment'));
+    expect(attachmentWarnings).toEqual([['Failed to download or encode attachment', { type: 'file' }]]);
+  });
+
+  it('does not save a Telegram file rejected by the download size limit', async () => {
+    const { workspace, content } = await receiveTelegramDocument(
+      'oversized.bin',
+      () => new Response(null, { headers: { 'content-length': String(25 * 1024 * 1024 + 1) } }),
+    );
+    expect(content.attachments).toEqual([{ name: 'oversized.bin', type: 'file' }]);
+    expect(fs.existsSync(path.join(workspace, 'inbox'))).toBe(false);
+  });
 });
 
 describe('Telegram main receive/reply critical path', () => {

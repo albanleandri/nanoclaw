@@ -27,6 +27,12 @@ symlinks/non-directories at both the inbox root and per-message directory,
 checks resolved containment, and uses exclusive file creation/copy semantics.
 The shared guard lives in `src/inbox-safety.ts`.
 
+The Chat SDK bridge encodes attachment download bytes as Base64 for the
+host's inbound JSON. The session writer decodes those bytes to disk before
+inserting the message and stores the attachment's relative `localPath` in
+SQLite. If a download fails or yields an unsupported payload type, the message
+keeps the attachment metadata without an inbox file.
+
 ---
 
 ## 2. Inbound DB (`inbound.db`)

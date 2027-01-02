@@ -232,6 +232,11 @@ provider call, run `pnpm run smoke:rtk-shell` after building the agent image.
 To verify live channel and provider delivery, send a message through a wired
 test channel and confirm the reply arrives there.
 
+For Telegram attachment verification, send a fresh synthetic document to the
+wired bot with a unique filename. Compare the original file's byte count and
+SHA-256 with the saved file under the session's `inbox/<message_id>/`. Existing
+corrupted copies require a fresh upload from the original.
+
 ## Trusted-host integrations
 
 Host integration administration is available only to the host operator over
