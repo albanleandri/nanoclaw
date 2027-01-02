@@ -1,19 +1,25 @@
 # Contributing
 
+The contribution policy below applies to changes proposed to upstream NanoClaw.
+Local fork development follows [AGENTS.md](AGENTS.md) and the
+[fork maintenance guide](docs/BRANCH-FORK-MAINTENANCE.md).
+
 ## Before You Start
 
 1. **Check for existing work.** Search open PRs and issues before starting:
+
    ```bash
-   gh pr list --repo nanocoai/nanoclaw --search "<your feature>"
-   gh issue list --repo nanocoai/nanoclaw --search "<your feature>"
+   gh pr list --repo qwibitai/nanoclaw --search "<your feature>"
+   gh issue list --repo qwibitai/nanoclaw --search "<your feature>"
    ```
+
    If a related PR or issue exists, build on it rather than duplicating effort.
 
 2. **Check alignment.** Read the [Philosophy section in README.md](README.md#philosophy). Source code changes should only be things 90%+ of users need. Skills can be more niche, but should still be useful beyond a single person's setup.
 
 3. **One thing per PR.** Each PR should do one thing — one bug fix, one skill, one simplification. Don't mix unrelated changes in a single PR.
 
-## Source Code Changes
+## Upstream Source Code Changes
 
 **Accepted:** Bug fixes, security fixes, simplifications, reducing code.
 
@@ -36,26 +42,20 @@ Every user should have clean and minimal code that does exactly what they need. 
 
 ### Skill types
 
-#### 1. Feature skills (branch-based)
+#### 1. Feature skills (registry-backed)
 
-Add capabilities to NanoClaw by merging a git branch. The SKILL.md contains setup instructions; the actual code lives on a `skill/*` branch.
+Add an optional channel or provider through an installation skill in
+`.claude/skills/<name>/SKILL.md`. The skill copies its declared source files
+and tests from the `channels` or `providers` registry, wires registration,
+installs pinned dependencies, and guides setup as needed.
 
-**Location:** `.claude/skills/` on `main` (instructions only), code on `skill/*` branch
-
-**Examples:** `/add-telegram`, `/add-slack`, `/add-discord`, `/add-gmail`
-
-**How they work:**
-1. User runs `/add-telegram`
-2. Claude follows the SKILL.md: fetches and merges the `skill/telegram` branch
-3. Claude walks through interactive setup (env vars, bot creation, etc.)
-
-**Contributing a feature skill:**
-1. Fork `nanocoai/nanoclaw` and branch from `main`
-2. Make the code changes (new files, modified source, updated `package.json`, etc.)
-3. Add a SKILL.md in `.claude/skills/<name>/` with setup instructions — step 1 should be merging the branch
-4. Open a PR. We'll create the `skill/<name>` branch from your work
-
-See `/add-telegram` for a good example. See [docs/skills-as-branches.md](docs/skills-as-branches.md) for the full system design.
+See the [installation workflow](docs/BRANCH-FORK-MAINTENANCE.md#installing-optional-modules)
+and the existing [channel](.claude/skills/add-telegram/SKILL.md) and
+[provider](.claude/skills/add-codex/SKILL.md) recipes for examples. In an
+upstream proposal, include the registry payload and focused tests, together
+with the installation instructions for that payload. Test the recipe on a
+fresh checkout. Registry branch maintenance follows the
+[maintainer procedure](docs/BRANCH-FORK-MAINTENANCE.md#maintaining-registry-branches).
 
 #### 2. Utility skills (with code files)
 
@@ -65,9 +65,10 @@ Standalone tools that ship code files alongside the SKILL.md. The SKILL.md tells
 
 **Examples:** a self-contained CLI or helper shipped in a `scripts/` subfolder of the skill.
 
-**Key difference from feature skills:** No branch merge needed. The code is self-contained in the skill directory and gets copied into place during installation.
+**Installation:** The code is self-contained in the skill directory and gets copied into place during installation.
 
 **Guidelines:**
+
 - Put code in separate files, not inline in the SKILL.md
 - Use `${CLAUDE_SKILL_DIR}` to reference files in the skill directory
 - SKILL.md contains installation instructions, usage docs, and troubleshooting
@@ -81,13 +82,14 @@ Workflows and guides with no code changes. The SKILL.md is the entire skill — 
 **Examples:** `/setup`, `/debug`, `/customize`, `/update-nanoclaw`, `/update-skills`
 
 **Guidelines:**
-- Pure instructions — no code files, no branch merges
+
+- Keep the workflow in the instruction file
 - Use `AskUserQuestion` for interactive prompts
 - These stay on `main` and are always available to every user
 
 #### 4. Container skills (agent runtime)
 
-Skills that run inside the agent container, not on the host. These teach the container agent how to use tools, format output, or perform tasks. They are synced into each group's `.claude/skills/` directory when a container starts.
+Skills that run inside the agent container, not on the host. These teach the container agent how to use tools, format output, or perform tasks. The host resolves the selected skills when a container starts. See [container skill provenance](docs/skills-as-branches.md#container-skill-provenance).
 
 **Location:** `container/skills/<name>/`
 
@@ -96,8 +98,9 @@ Skills that run inside the agent container, not on the host. These teach the con
 **Key difference:** These are NOT invoked by the user on the host. They're loaded by Claude Code inside the container and influence how the agent behaves.
 
 **Guidelines:**
+
 - Follow the same SKILL.md + frontmatter format
-- Use `allowed-tools` frontmatter to scope tool permissions
+- Check runtime requirements and tool availability against the [agent profile](docs/agent-profile.md) and [skill provenance](docs/skills-as-branches.md#container-skill-provenance).
 - Keep them focused — the agent's context window is shared across all container skills
 
 ### SKILL.md format
@@ -114,6 +117,7 @@ Instructions here...
 ```
 
 **Rules:**
+
 - Keep SKILL.md **under 500 lines** — move detail to separate reference files
 - `name`: lowercase, alphanumeric + hyphens, max 64 chars
 - `description`: required — Claude uses this to decide when to invoke the skill
@@ -130,17 +134,33 @@ Test your contribution on a fresh clone before submitting. For skills, run the s
 
 1. **Link related issues.** If your PR resolves an open issue, include `Closes #123` in the description so it's auto-closed on merge.
 2. **Test thoroughly.** Run the feature yourself. For skills, test on a fresh clone.
-3. **Check for installation-specific files.** Before creating a PR, verify no installation-specific files are in your diff (see PR Hygiene in CLAUDE.md).
-4. **Check the right box** in the PR template. Labels are auto-applied based on your selection:
+3. **Check for installation-specific files.** Before creating a PR, verify no installation-specific files are in your diff using the [PR hygiene checklist](#pr-hygiene).
+4. **Check the right box** in the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Labels are auto-applied based on your selection:
 
-| Checkbox | Label |
-|----------|-------|
-| Feature skill | `PR: Skill` + `PR: Feature` |
-| Utility skill | `PR: Skill` |
-| Operational/container skill | `PR: Skill` |
-| Fix | `PR: Fix` |
-| Simplification | `PR: Refactor` |
-| Documentation | `PR: Docs` |
+| Checkbox                    | Label                       |
+| --------------------------- | --------------------------- |
+| Feature skill               | `PR: Skill` + `PR: Feature` |
+| Utility skill               | `PR: Skill`                 |
+| Operational/container skill | `PR: Skill`                 |
+| Fix                         | `PR: Fix`                   |
+| Simplification              | `PR: Refactor`              |
+| Documentation               | `PR: Docs`                  |
+
+### PR hygiene
+
+For an upstream PR, review the proposed diff and commit list against its target
+branch. For example, with `upstream/main` as the base:
+
+```bash
+git diff upstream/main...HEAD --stat
+git diff upstream/main...HEAD
+git log upstream/main..HEAD --oneline
+```
+
+Check for installation-specific files such as group files, `.claude/settings.json`,
+and local configs. Apply the [fork’s public-safe checklist](docs/FORK_MAINTENANCE.md#public-safe-checklist)
+to anything leaving this fork. Show the proposed changes and wait for approval
+before opening the PR.
 
 ### PR description
 

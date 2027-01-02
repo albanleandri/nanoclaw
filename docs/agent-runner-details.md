@@ -525,15 +525,9 @@ The agent-runner transforms messages_in rows into a prompt string. The provider 
   {"action": "opened", "pull_request": {...}}
   ```
 
-- **`system`** — host action result (response to an earlier system request):
-
-  ```
-  [SYSTEM RESPONSE]
-
-  Action: create_agent
-  Status: success
-  Result: {"agent_group_id": "ag-456"}
-  ```
+- **`system`** — structured host action result for actions that return one.
+  Agent creation uses a separate inbound chat notice from the system. See
+  [create_agent](#create_agent).
 
 Webhook and system-response JSON use the same `<` escaping. Attachment type
 labels are XML-escaped before they are placed in prompt markup.
@@ -568,7 +562,7 @@ interface RoutingContext {
 
 When writing messages_out (either from provider results or MCP tool calls), the agent-runner copies this routing context by default. The agent never sees routing fields — it just produces text. The routing is implicit: "respond to whoever sent the message."
 
-MCP tools that target a different destination (e.g., `send_to_agent`, `send_message` with explicit channel) override the routing context for that specific messages_out row.
+An explicit named destination on `send_message` supplies the route for that outbound row. The host checks the route against the source group’s destination grants.
 
 ### Status Management
 
@@ -592,21 +586,24 @@ The agent-runner runs an MCP server that exposes NanoClaw tools to the agent. Al
 
 #### send_message
 
-Send a chat message to the current conversation (or a specified destination).
+Send a chat message to a named channel or agent destination.
 
 ```typescript
 {
   name: 'send_message',
   params: {
-    text: string,          // message content
-    channel?: string,      // optional: target channel type (default: reply to origin)
-    platformId?: string,   // optional: target platform ID
-    threadId?: string,     // optional: target thread ID
+    text: string,
+    to?: string,           // local destination name, required in task sessions
+    sender?: string,       // optional Telegram pool identity
+    bot_index?: number,    // optional Telegram pool bot index
   }
 }
 ```
 
-Implementation: write a `messages_out` row with `kind: 'chat'`. If channel/platformId/threadId are provided, use those as routing. Otherwise, copy from the current routing context.
+The runner resolves `to` using the session's destination map and queues a
+chat row. Outside task sessions, omitting `to` uses the current reply route
+or falls back to a sole configured destination. See
+[outbound routing and delivery](architecture.md#outbound-routing-and-delivery).
 
 #### send_file
 
@@ -740,23 +737,6 @@ Add an emoji reaction to a message.
 
 Implementation: write a `messages_out` row with `operation: 'reaction'`.
 
-#### send_to_agent
-
-Send a message to another agent group.
-
-```typescript
-{
-  name: 'send_to_agent',
-  params: {
-    agentGroupId: string,  // target agent group
-    text: string,          // message content
-    sessionId?: string,    // optional: target specific session
-  }
-}
-```
-
-Implementation: write a `messages_out` row with `channel_type: 'agent'`, `platform_id: agentGroupId`, `thread_id: sessionId`.
-
 #### ncl tasks (not an MCP tool)
 
 Task scheduling is a CLI resource, not an MCP tool call. `list`, `get`,
@@ -820,19 +800,31 @@ Implementation: the container can't write host-owned `inbound.db`, so this write
 
 #### create_agent
 
-Create a long-lived companion sub-agent (admin only). The new agent's name becomes a destination for the caller.
+Queue a request for a persistent agent with its own workspace.
 
 ```typescript
 {
   name: 'create_agent',
   params: {
-    name: string,            // human-readable name (also the destination name)
-    instructions?: string,   // CLAUDE.md content for the new agent (optional)
+    name: string,
+    instructions?: string,   // initial agent instructions
   }
 }
 ```
 
-Implementation: write a `messages_out` row with `kind: 'system'`, `action: 'create_agent'`. The host reads, validates admin permission, creates the entity rows in the central DB, wires the new agent as a destination, and writes a `system` messages_in response. Non-admin containers never see this tool.
+Tool visibility depends on the runtime's compiled capability and tool plan
+(`nanoclaw.manage-agents`). Groups with confined CLI scope can see the tool.
+The MCP handler writes a `create_agent` system action to `messages_out`
+and returns an acknowledgement. The host checks the source group's DB-backed
+`cli_scope`. Global scope can create directly. Every other scope requires
+admin approval. On success the host creates the group and bidirectional
+destination grants, refreshes the caller's destination projection, and sends
+an inbound system chat notice with the normalized local name. Wait for that
+notice before messaging the new destination.
+
+See the [self-customize workflow](../container/skills/self-customize/SKILL.md#repository-changes)
+for worker selection and checkout access, and [Operations](OPERATIONS.md#service)
+for deployment.
 
 #### Durable agent task tools
 

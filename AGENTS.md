@@ -67,11 +67,11 @@
   - `container/agent-runner/src/mcp-tools/` — MCP tool definitions (send_message, send_file, etc.).
   - `container/agent-runner/src/db/` — Bun-sqlite readers/writers for `inbound.db` + `outbound.db`.
 
-- `container/skills/` — Skills mounted into every agent session at runtime. Editing here requires killing running containers.
+- `container/skills/` — Source for container skills. Selected skills are loaded at session start.
   - `container/skills/custom/` — Private skills submodule (nanoclaw-skills). Group-specific.
 
 - `groups/<folder>/` — Per-agent-group filesystem: `CLAUDE.md`, `container.json` (materialized at spawn), optional `agent-runner-src/` overlay. Runtime state — do not edit group folders to fix bugs; fix the templates or the code.
-  - Runtime tool and skill availability is group-specific. If a capability seems missing, check that group's `containerConfig.allowedTools`, `containerConfig.enabledSkills`, `containerConfig.skillMode`, and `containerConfig.extraSkills` before assuming a bug.
+  - For missing tools or skills, inspect the DB-backed group config with `ncl groups config get --id <group-id>`. Check the reported `skills` (a list or `"all"`), `capability_grants`, and `mcp_servers`. For the effective provider and compiled `sessionRuntimePlan`, inspect the session's `container.runtime.json`. Check [skill provenance](docs/skills-as-branches.md#container-skill-provenance) for skipped or drifted skills.
 
 - `setup/` — Step-based setup workflow and setup tests.
 - `scripts/` — Utility scripts: `backup.sh`, `restore.sh`, `q.ts` (DB query wrapper).
@@ -108,4 +108,4 @@ After each meaningful change, update the handoff file. Prefer `docs/HANDOFF.loca
 
 The tracked `docs/HANDOFF.md` should stay minimal and generic. Put sensitive, local, or domain-specific notes in `docs/HANDOFF.local.md` (intentionally ignored).
 
-Record: current objective, files changed, commands run, test/lint status, open issues / next steps.
+Record: current objective, files changed, commands run, test/lint status, checks skipped and why, open issues / next steps.

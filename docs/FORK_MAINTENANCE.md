@@ -16,19 +16,17 @@ Keep this layer generic. It should not reveal private use cases, local environme
 - Domain-specific extensions
 - Personal prompts, workflows, and other sensitive customization
 
-Personal forks may back `container/skills/` with a private submodule or another private distribution path. The tracked `.gitmodules` entry in the public repo is intentionally a placeholder.
+This fork keeps private skills in the `container/skills/custom` submodule.
 
 ## Runtime tool and skill loading
 
-- New non-main groups should be configured with explicit `containerConfig.allowedTools` and `containerConfig.enabledSkills` selections.
-- Existing groups without explicit tool or skill lists keep their legacy broader behavior until reconfigured.
-- If a capability is unavailable in one group but present in another, check that group's `containerConfig.allowedTools`, `containerConfig.enabledSkills`, `containerConfig.skillMode`, and `containerConfig.extraSkills` before treating it as a runtime bug.
+Use the [group diagnostics in AGENTS.md](../AGENTS.md#repository-map)
+and check [container skill provenance](skills-as-branches.md#container-skill-provenance).
 
-## Upstream merge checklist
+## Upstream review checklist
 
-- Preserve `containerConfig.allowedTools` and `containerConfig.enabledSkills` in the group config shape and persistence layer.
-- Preserve broad default runtime access for existing or main control groups unless intentionally reconfigured.
-- Preserve explicit tool and skill selection for new non-main groups.
+- Preserve the DB-backed skill selection and capability grants, and review
+  changes to effective runtime plans and provider tool exposure.
 - For upstream tool changes, review the host manifests in `src/capabilities/` and the runner registry in `container/agent-runner/src/mcp-tools/` with their tests.
 - Preserve the recurrence guard in `src/cli/resources/tasks.ts`. Changing either the recurrence or its gate script must recheck the frequency limit.
 
@@ -43,10 +41,9 @@ These files must remain ignored and untracked.
 
 ## Upstream sync guidance
 
-- Pull or merge upstream changes into the public layer first.
-- Resolve generic conflicts in the public fork.
-- Update the private layer separately when upstream changes require it.
-- Avoid mixing public-safe maintenance changes with private domain changes in the same commit.
+- Use the [fork's upstream review workflow](BRANCH-FORK-MAINTENANCE.md#reviewing-upstream-for-this-fork).
+- Review private-layer updates separately when upstream changes require them.
+- Keep public-safe maintenance changes separate from private domain changes.
 
 ## Public-safe checklist
 

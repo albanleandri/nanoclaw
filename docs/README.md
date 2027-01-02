@@ -26,9 +26,12 @@ the submodule is checked out inside this repository.
 | Trace a message through the host             | [Architecture](architecture.md), [diagrams](architecture-diagram.md), [message contracts](api-details.md)                                      | `src/index.ts`, `src/router.ts`, `src/delivery.ts`                               |
 | Trace a provider turn or MCP tool            | [Runner lifecycle](agent-runner-details.md), [providers](providers.md), [agent profile](agent-profile.md)                                      | `container/agent-runner/src/index.ts`, `container/agent-runner/src/poll-loop.ts` |
 | Inspect routing, session data, or migrations | [Database overview](db.md), [central schema](db-central.md), [session schemas](db-session.md), [isolation](isolation-model.md)                 | `src/db/`, `src/session-manager.ts`, `contracts/session-db-schema.json`          |
-| Change onboarding or channel setup           | [Setup flow](setup-flow.md), [channel and provider skills](skills-as-branches.md)                                                              | `nanoclaw.sh`, `setup/auto.ts`, `setup/index.ts`, `src/channels/index.ts`        |
+| Change onboarding or channel setup           | [Setup flow](setup-flow.md), [optional module installation](BRANCH-FORK-MAINTENANCE.md#installing-optional-modules)                            | `nanoclaw.sh`, `setup/auto.ts`, `setup/index.ts`, `src/channels/index.ts`        |
 | Build, test, or operate a checkout           | [Operations](OPERATIONS.md), [build and runtime](build-and-runtime.md), [debug checklist](DEBUG_CHECKLIST.md), [backup and restore](backup.md) | `package.json`, `container/agent-runner/package.json`                            |
 | Review access, mounts, or credentials        | [Security](SECURITY.md), [trusted-host integrations](host-integrations.md)                                                                     | `src/container-launch-plan.ts`, `src/capabilities/`, `src/integrations/`         |
+
+For runtime skill activation and approvals, see
+[container skill provenance](skills-as-branches.md#container-skill-provenance).
 
 The repository working agreement lives in [AGENTS.md](../AGENTS.md).
 The [root README](../README.md) lists the fork's capabilities. For effective
@@ -38,4 +41,4 @@ runtime state, check installed registrations and DB-backed group configuration.
 
 [SPEC.md](SPEC.md), [REQUIREMENTS.md](REQUIREMENTS.md),
 [SDK_DEEP_DIVE.md](SDK_DEEP_DIVE.md), and [plans](plans/) record earlier designs
-and decisions. Use the current references above for implementation details.
+and decisions. The [merge-based skill design](skills-as-branches.md#historical-merge-based-design) records the former distribution model. Use the current references above for implementation details.

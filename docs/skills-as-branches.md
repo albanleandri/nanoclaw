@@ -1,19 +1,13 @@
-# Skills as Branches
+# Skill distribution and provenance
 
-## Overview
+## Current installation workflow
 
-This document covers **feature skills** — skills that add capabilities via git branch merges. This is the most complex skill type and the primary way NanoClaw is extended.
-
-NanoClaw has four types of skills overall. See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full taxonomy:
-
-| Type                   | Location                                 | How it works                                                                |
-| ---------------------- | ---------------------------------------- | --------------------------------------------------------------------------- |
-| **Feature** (this doc) | `.claude/skills/` + `skill/*` branch     | SKILL.md has instructions; code lives on a branch, applied via `git merge`  |
-| **Utility**            | `.claude/skills/<name>/` with code files | Self-contained tools; code in skill directory, copied into place on install |
-| **Operational**        | `.claude/skills/` on `main`              | Instruction-only workflows (setup, debug, update)                           |
-| **Container**          | `container/skills/`                      | Loaded inside agent containers at runtime                                   |
-
----
+Channel and provider installation skills copy selected files and tests from the
+`channels` and `providers` registry branches. Follow the
+[fork maintenance guide](BRANCH-FORK-MAINTENANCE.md#installing-optional-modules)
+for installation and the [upstream review workflow](BRANCH-FORK-MAINTENANCE.md#reviewing-upstream-for-this-fork)
+before refreshing code that this fork already maintains. See
+[Contributing](../CONTRIBUTING.md#skill-types) for the other skill types.
 
 ## Container skill provenance
 
@@ -54,6 +48,15 @@ Capability audit rows are inspectable with
 `ncl audit-events list --agent-group-id <id>` and may be bounded by
 `--session-id`, `--capability-id`, `--decision`, `--result-class`, `--after`,
 `--before`, and `--limit`. There is deliberately no raw-payload view.
+
+## Historical merge-based design
+
+The archived design below describes the former `skill/*` branch and
+marketplace model. Its commands, migration steps, and contribution flow are
+historical.
+
+<details>
+<summary>Archived skills-as-branches design</summary>
 
 Feature skills are distributed as git branches on the upstream repository. Applying a skill is a `git merge`. Updating core is a `git merge`. Everything is standard git.
 
@@ -735,3 +738,5 @@ Users only need to re-merge a skill branch if the skill itself was updated (not 
 > That's it. We'll create a `skill/<name>` branch from your PR, add you to CONTRIBUTORS.md, and add the SKILL.md to the marketplace. CI automatically keeps skill branches merged-forward with `main` using Claude to resolve any conflicts.
 >
 > **Want to run your own skill marketplace?** Maintain skill branches on your fork and create a marketplace repo. Open a PR to add it to NanoClaw's auto-discovered marketplaces — or users can add it manually via `/plugin marketplace add`.
+
+</details>

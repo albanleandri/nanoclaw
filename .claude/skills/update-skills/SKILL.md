@@ -5,9 +5,11 @@ description: Re-apply your installed skills to pull their latest code from upstr
 
 # About
 
-Each skill is a self-installing additive unit: its folder under `.claude/skills/<name>/` carries its own apply steps (`SKILL.md`), and channel/provider skills fetch their code files from a long-lived upstream branch (`channels`, `providers`) with `git fetch origin <branch>` + `git show origin/<branch>:path > path`. Every apply is idempotent and safe to re-run.
-
-Updating a skill means **re-running its own apply**. The apply re-fetches the latest files from upstream and overwrites the copied-in code, so newer versions land additively.
+Channel and provider skills install by copying selected files from the
+`channels` and `providers` registry branches. Reapplying an installer can
+overwrite the copies. For modules maintained in this fork, follow the
+[fork's upstream review workflow](../../../docs/BRANCH-FORK-MAINTENANCE.md#reviewing-upstream-for-this-fork)
+before refreshing any installed files.
 
 Run `/update-skills` in Claude Code.
 
@@ -24,9 +26,11 @@ Run `/update-skills` in Claude Code.
 ---
 
 # Goal
-Help users pull the latest skill code from upstream by re-applying their installed skills, without losing local customizations and without merging any branch.
+
+Help users pull the latest skill code from upstream by re-applying their installed skills, through their fetch-and-copy recipes. Review fork-specific changes before reapplying.
 
 # Operating principles
+
 - Never proceed with a dirty working tree.
 - Re-apply each skill through its own idempotent apply step — re-applying overwrites only that skill's code files; credentials, wiring, and DB state are untouched.
 - Keep token usage low: detect installed skills with `git` and barrel reads; let each skill's apply do its own fetching.
@@ -34,18 +38,22 @@ Help users pull the latest skill code from upstream by re-applying their install
 # Step 0: Preflight
 
 Run:
+
 - `git status --porcelain`
 
 If output is non-empty:
+
 - Tell the user to commit or stash first, then stop.
 
 Check remotes:
+
 - `git remote -v`
 
-If `origin` does not point at a NanoClaw upstream (or you want to verify it has the skill branches), confirm with the user before continuing. The default upstream is `https://github.com/nanocoai/nanoclaw.git`.
-
-Fetch the branches that carry skill code:
-- `git fetch origin channels providers --prune`
+Identify the remote that carries the registry branches. In this fork it is
+`upstream`. A stock checkout may use `origin`. Verify each selected installer's
+fetch-and-copy steps use that registry remote. If its recipe assumes a
+different remote, use the [fork maintenance guide](../../../docs/BRANCH-FORK-MAINTENANCE.md#installing-optional-modules)
+to review the port before applying it.
 
 # Step 1: Detect installed skills
 
@@ -60,10 +68,12 @@ Build the candidate list from the channels and providers actually wired into the
 # Step 2: Present results
 
 If no channel or provider skills are installed:
+
 - Tell the user there are no code-carrying skills to update. List any operational skills present for reference.
 - Stop here.
 
 If installed channel/provider skills are found:
+
 - Show the list (e.g. `slack`, `discord`, `opencode`).
 - Use AskUserQuestion with `multiSelect: true` to let the user pick which skills to re-apply.
   - One option per installed channel/provider (e.g. "Re-apply Slack (/add-slack)").
@@ -76,19 +86,21 @@ For each selected skill (process one at a time):
 
 1. Tell the user which skill is being re-applied.
 2. Invoke the corresponding `/add-<name>` skill using the Skill tool.
-   - Its apply runs its own pre-flight, fetches the latest files from upstream (`git fetch origin <branch>` + `git show origin/<branch>:path > path`), overwrites the copied-in code, and installs any pinned dependency.
+   - Its apply runs its own pre-flight, fetches the latest files from the verified registry remote, overwrites the copied-in code, and installs any pinned dependency.
    - Re-applying is additive: it refreshes only that skill's own files. The barrel import line is left in place if already present, and `.env` credentials and DB wiring are untouched.
 3. If a skill's apply reports a problem (a missing upstream file, a failing dependency install), record it and continue with the remaining skills.
 
 # Step 4: Validation
 
 After all selected skills are re-applied:
+
 - `pnpm run build`
 - `pnpm test` (do not fail the flow if tests are not configured)
 
 Each channel/provider skill copies in its own registration test; those run as part of `pnpm test` and assert the barrel still registers the adapter against the freshly fetched code.
 
 If build fails:
+
 - Show the error.
 - Only fix issues clearly caused by the refreshed code (missing imports, type mismatches).
 - Do not refactor unrelated code.
@@ -97,6 +109,7 @@ If build fails:
 # Step 5: Summary
 
 Show:
+
 - Skills re-applied (list)
 - Skills skipped or that reported problems (if any)
 - New HEAD: `git rev-parse --short HEAD`

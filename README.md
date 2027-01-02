@@ -77,7 +77,7 @@ external services, so least privilege still matters.
   bounded shell commands through the same audited NanoClaw MCP tool, with RTK
   rewriting/output filtering and persistent per-agent-group recovery output;
   Claude's native Bash hook remains as a compatibility path
-- **Container isolation** — agents are sandboxed in Docker (macOS/Linux/WSL2), with optional per-container CPU/memory caps, optional OneCLI-only egress lockdown, optional [Docker Sandboxes](docs/docker-sandboxes.md) micro-VM isolation, or Apple Container as a macOS-native opt-in
+- **Container isolation** — agents are sandboxed in Docker (macOS/Linux/WSL2), with optional per-container CPU/memory caps, optional OneCLI-only egress lockdown, or optional [Docker Sandboxes](docs/docker-sandboxes.md) micro-VM isolation
 - **Credential security** — provider API-key traffic routes through [OneCLI's Agent Vault](https://github.com/onecli/onecli), which injects credentials at request time using per-agent grants. Connected apps support per-operation approval. Existing gateway installs follow the [OneCLI grants migration](docs/onecli-upgrades.md). A profile-gated [trusted-host plugin framework](docs/host-integrations.md) exists for reviewed bespoke authentication flows that OneCLI cannot support; NanoClaw supplies only generic loading, policy, credential, grant, audit, and invocation infrastructure, while service-specific code stays in private host-only checkouts. It does not replace or bypass OneCLI for ordinary APIs. Explicit opt-ins such as Codex host-file ChatGPT auth or `CONTAINER_SECRET_*` mount credentials inside the container and should be treated accordingly.
 
 ## This Fork vs Upstream
@@ -123,11 +123,11 @@ The codebase is small enough that Claude can safely modify it.
 
 ## Contributing
 
-**Don't add features. Add skills.**
+**Upstream contributions favor skills for new features.**
 
 If you want to add a new channel or optional agent provider, prefer a skill. New channel adapters land on the `channels` branch; optional providers land on `providers`. Users install them in their own fork with `/add-<name>` skills, which copy the relevant module(s) into the standard paths, wire the registration, and pin dependencies.
 
-This keeps the base system lean, and every fork stays focused — users get the channels and optional providers they asked for and nothing else.
+See [Contributing](CONTRIBUTING.md) for upstream policy and the [fork maintenance guide](docs/BRANCH-FORK-MAINTENANCE.md) for local development.
 
 ## Requirements
 
@@ -155,7 +155,7 @@ For the source map, setup internals, and verification commands, see the
 
 **Why Docker?**
 
-Docker provides cross-platform support (macOS, Linux and Windows via WSL2) and a mature ecosystem. On macOS, Apple Container is also supported as a lighter-weight native runtime. For additional isolation, [Docker Sandboxes](docs/docker-sandboxes.md) run each container inside a micro VM.
+Docker provides cross-platform support (macOS, Linux and Windows via WSL2) and a mature ecosystem. See the [historical Apple Container notes](.claude/skills/convert-to-apple-container/SKILL.md) for older macOS ports. For additional isolation, [Docker Sandboxes](docs/docker-sandboxes.md) run each container inside a micro VM.
 
 **Can I run this on Linux or Windows?**
 
@@ -190,11 +190,11 @@ Ask Claude Code. "Why isn't the scheduler running?" "What's in the recent logs?"
 
 If a step fails, `nanoclaw.sh` hands off to Claude Code to diagnose and resume. If that doesn't resolve it, run `claude`, then `/debug`. If Claude identifies an issue likely to affect other users, open a PR against the relevant setup step or skill.
 
-**What changes will be accepted into the codebase?**
+**What changes are accepted upstream?**
 
 Only security fixes, bug fixes, and clear improvements will be accepted to the base configuration. That's all.
 
-Everything else (new capabilities, OS compatibility, hardware support, enhancements) should be contributed as skills on the `channels` or `providers` branch.
+Everything else (new capabilities, OS compatibility, hardware support, enhancements) should be contributed as skills. Optional channel and provider payloads live in the `channels` and `providers` registries.
 
 This keeps the base system minimal and lets every user customize their installation without inheriting features they don't want.
 

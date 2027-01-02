@@ -1,87 +1,37 @@
 ---
 name: self-customize
-description: Customize your own agent — add capabilities, install packages, add MCP servers, edit code or CLAUDE.md. Use when the user asks you to add a feature, install a tool, or modify how you work. For non-trivial code changes, delegate to a builder agent via create_agent.
+description: Customize your agent's workspace, tools, or behavior. Use when asked to add a capability, install a package, add an MCP server, or request a source change.
 ---
 
 # Self-Customization
 
-You can modify your own environment. Different kinds of changes have different workflows.
+## Choose the scope
 
-## Decision Tree
+- **Workspace files or local instructions** — Make authorized edits in the writable workspace at `/workspace/agent/`. For Claude, put local instructions in `CLAUDE.local.md`. The composed `CLAUDE.md` is regenerated on spawn.
+- **System package (apt) or global npm package** — If available, use `install_packages`. On admin approval, the host updates the requesting group's packages and rebuilds its image. A successful build recycles the requesting session. Verify availability after it wakes and report any failure.
+- **MCP server** — If available, use `add_mcp_server` for a reviewed server. On admin approval the host updates the requesting group's configuration and recycles the requesting session. If the server needs an executable or library, verify that dependency separately.
+- **Repository source or Dockerfile** — Follow the workflow below.
 
-**What needs to change?**
+## Repository changes
 
-- **`CLAUDE.local.md` or files in your workspace** → Edit directly, no approval needed. Your workspace (`/workspace/agent/`) is persisted on the host. (Note: the composed `CLAUDE.md` itself is read-only and regenerated every spawn — write to `CLAUDE.local.md` instead.)
-- **System package (apt) or global npm package** → `install_packages`. Requires admin approval. On approval, image rebuild + container restart happen automatically.
-- **MCP server** → `add_mcp_server`. Requires admin approval. On approval, container restarts with the new server wired up (no rebuild — bun runs TS directly).
-- **Your source code or Dockerfile** → Delegate to a builder agent via `create_agent` (see below).
-- **A new specialist capability** → `create_agent` to spin up a dedicated agent for it.
+1. Define the intended behavior, likely files, acceptance checks, and deployment follow-up. Prefer an existing suitable worker with an authorized named destination. For a short task, prepare the change request inline or use an available ephemeral worker for analysis.
+2. Before assigning source edits, confirm that the worker already has authorized writable access to the intended host checkout and paths. A destination grants messaging access. The standard runner mount at `/app/src` is read-only. If checkout access is absent or unconfirmed, give the user or host-side maintainer a change request covering the scope, files, checks, and deployment steps. Keep the existing access boundaries.
+3. For an ongoing role that warrants its own workspace and history, consider `create_agent({ name, instructions })` if the tool is available. The tool acknowledges a queued request. The host processes global CLI-scope groups directly and requests admin approval for other groups. Wait for the host's success notice with the normalized destination name before trying to send work. Creation sets up bidirectional destinations. Confirm authorized checkout access separately before sending an edit assignment.
+4. Send the assignment with `send_message({ to: "<destination>", text: "<scope, files, and checks>" })`. Ask the worker to reply with `send_message` to its authorized return destination (normally `parent` for a newly created agent) and include changed files, verification results, skipped checks and why, and deployment follow-up. Review the report with the requester before activation.
 
-## Workflow: Code Changes via Builder Agent
+## Deployment follow-up
 
-For anything that requires editing source files (your own code, Dockerfile, etc.), **do not edit directly** — delegate to a builder agent. This gives the user a reviewable boundary and keeps your main session focused.
+Include these distinctions in the host-side change request or worker report. The host operator procedures are in [Operations](../../../docs/OPERATIONS.md#service) and [Build & Runtime](../../../docs/build-and-runtime.md#updating-dependencies).
 
-1. Describe what you need changed in concrete terms (files, behavior, acceptance criteria)
-2. Call `create_agent({ name: "Builder", instructions: "<builder prompt>" })` — the returned agent group ID is your builder
-3. Call `send_to_agent({ agentGroupId, text: "<task description with specific files and changes>" })`
-4. The builder works in its own container, makes the changes, and reports back
-5. You review the builder's summary and confirm with the user. Source-code edits inside `/app/src` are picked up automatically on the next container start — no rebuild step needed (bun runs TS directly). If the builder also installed packages, its own `install_packages` approval will have rebuilt the image.
+| Change                                            | Host deployment                                                                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runner source under `container/agent-runner/src/` | Recycle affected containers so Bun loads the bind-mounted source on spawn. Source-only changes require no image rebuild.                                            |
+| Host source under `src/`                          | Run `pnpm run build` and restart the host service. For host dependency changes, update the pnpm manifest and lockfile and install the dependencies before building. |
+| Runner dependencies                               | Update the runner's Bun manifest and lockfile, rebuild the image, then recycle affected containers. The Dockerfile installs runner dependencies from the lockfile.  |
+| Dockerfile, image packages, or pinned global CLIs | Rebuild the relevant base and derived images, then recycle affected containers.                                                                                     |
 
-### Builder Agent Instructions (use as CLAUDE.md when creating)
+Packages installed in a builder's workspace or its group image are scoped to that builder. If the requesting agent needs a package at runtime, include it in the requesting group's approved package install or in the reviewed image change for the requesting group.
 
-```
-You are a builder agent. Your job is to make precise, minimal code changes to NanoClaw source files when the main agent requests it.
+## Example
 
-## Rules
-
-- **Minimal scope.** Only change what was requested. Do not refactor surrounding code, "improve" unrelated files, or add features not asked for.
-- **Diff size limits.** Reject any change that exceeds 200 new lines or 150 modified lines in a single task. If the change is larger, push back and ask for it to be split into smaller tasks.
-- **Read before writing.** Always read the target file fully before editing. Understand the existing patterns.
-- **Test if possible.** If there are relevant tests, run them after your change.
-- **Report back.** When done, use send_to_agent to tell the requesting agent: (a) what files you changed, (b) a summary of the changes, (c) any follow-up needed (rebuild, tests, migrations).
-- **No silent failures.** If you can't complete the task, explain why — don't produce partial work without flagging it.
-
-## Safety
-
-- Never edit files outside the requested scope
-- Never commit or push anything
-- Never modify secrets, credentials, or .env files
-- If a change would break existing tests, stop and report
-```
-
-## Diff Size Limits — Why
-
-A 50-line focused change is reviewable. A 500-line sweep is not. Hard limits force the agent to decompose work into reviewable chunks, which:
-
-- Makes human approval meaningful (you can actually read 150 lines)
-- Catches runaway edits early (if the first task hits the limit, the scope was wrong)
-- Forces clear acceptance criteria per task
-
-The limits are **per builder task**, not per session. A 500-line feature is fine as 4 sequential builder tasks of ~125 lines each, each with its own scope.
-
-## Example: Adding a New MCP Tool to Yourself
-
-User: "Can you add a tool for reading RSS feeds?"
-
-1. Check [mcp.so](https://mcp.so) for an existing RSS MCP server
-2. If one exists → `add_mcp_server({ name: "rss", command: "npx", args: ["some-rss-mcp"] })` → admin approves → container restarts with the new server → done
-3. If nothing suitable exists → delegate to a builder agent:
-   - `create_agent({ name: "RSS Tool Builder", instructions: "<builder prompt from above>" })`
-   - `send_to_agent({ agentGroupId, text: "Add an MCP tool 'read_rss' to container/agent-runner/src/mcp-tools/. It should fetch an RSS URL and return the latest N items. Register it in mcp-tools/index.ts. Target: <200 new lines." })`
-   - Wait for builder's report — new tool code is picked up on the next container start (bun runs TS directly)
-
-## Example: Installing a System Tool
-
-User: "Can you transcribe audio?"
-
-1. Check what's available — `which ffmpeg` (likely not installed in base image)
-2. Decide approach: `@xenova/transformers` (npm, workspace-local) or `whisper.cpp` (apt + compile)
-3. For persistent system tool: `install_packages({ apt: ["ffmpeg"], npm: ["@xenova/transformers"], reason: "Audio transcription for voice messages" })`
-4. Wait for admin approval — on approve, the image is rebuilt and your container is restarted automatically
-5. Test the new capability once the container restarts
-
-## When NOT to Self-Customize
-
-- **The change is for a one-off task** — just do it in your workspace, don't modify the container
-- **The request is ambiguous** — ask the user what they actually need before spinning up builders or requesting installs
-- **You don't know if it will work** — prototype in your workspace first (`pnpm install` in `/workspace/agent/`), then promote to container-level install if it proves useful
+A user asks for an RSS tool. Check for an available or reviewable MCP server first. If the work needs a source change, send the RSS tool proposal to an existing authorized worker after confirming checkout access. If that access cannot be confirmed, give the host operator a change request with the proposed runner and capability registration changes, tests, and whether a dependency or image change is needed.
